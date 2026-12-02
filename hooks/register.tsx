@@ -79,13 +79,14 @@ A. SMALL TALK or a QUICK FACT: a greeting, thanks, a definition, what a flag or 
 B. MECHANICAL: the user says exactly what to change and nothing has to be decided: fix a typo, rename something, change a text string or a colour value, run a command, bump a version. Reply SONNET LOW
 C. ROUTINE BUILD: a small, clearly specified coding job of a well-known shape: add a button or a field, a simple endpoint, a form, tests for existing code, a small bug whose cause is given. Reply SONNET MEDIUM
 D. JUDGMENT: the quality of the thinking, taste or wording decides the result: advice or an opinion ("how can I make this better", "what should I..."), suggesting, recommending or choosing something, naming something, finding out why something is slow or wrong, writing or editing any text (a message, a prompt, a document, copy), designing or restyling a page or UI, a real explanation, research, summarizing or reporting on work, a feature that leaves decisions open, an unclear request, a bug whose cause is unknown. Reply OPUS MEDIUM
-E. HARD: planning or architecture, a big refactor, security, sign-in or payments code, a code review, an intermittent or nasty bug, a tricky algorithm, generating many files at once. Reply OPUS HIGH
-F. HEAVIEST: complex canvas/WebGL/3D or frame-by-frame animation, a whole app in one go. Reply OPUS XHIGH
-Short does not mean simple: "make this look better", "give me a prompt for X" and "write me a caption" are D, because the user will judge the result by its quality. If a request fits two kinds, or you are not sure, take the later one.
+E. HARD: real reasoning decides whether it works: planning or architecture of a new system, security, sign-in or payments code, a code review, a bug that happens only sometimes or that an earlier fix did not solve, a tricky algorithm, complex canvas/WebGL/3D or frame-by-frame animation, a whole app in one go. Reply OPUS HIGH
+Size alone is not hard: a big but clear job (many files, a large refactor, a long list of changes, a feature with an obvious design) is D. Corrections to how something looks or reads ("make it bigger", "the colour is wrong", "remove the shadow", "revert that") are D, however many times they come.
+Short does not mean simple: "make this look better", "give me a prompt for X" and "write me a caption" are D, because the user will judge the result by its quality. If a request fits two kinds, or you are not sure, take the later one, but never E only because a request is long, has many parts or follows a correction.
 If the request says files or images are attached, you cannot see them: it is at least D, unless the text alone makes it B.
 Never reply SONNET HIGH: a request that needs more than medium effort is D or E.
-A very short reply ("yes", "go on", "do it") continues the previous request: rate that request, not the reply.
+A very short reply ("yes", "go on", "do it", "done, check it", "try again", "plugged in") continues the previous request: rate that request, not the reply.
 If earlier requests are shown and the new one says the last result was wrong or not what they wanted (not a request for further changes or additions), add the word RETRY at the end.
+Never reply XHIGH.
 Then one more word for the size of the job: WORKER, EXPERT or SOLO.
 WORKER: a long job (clearly more than about ten steps or files) that can be written down completely in a brief and has a clear right answer: build a whole app, game, site or tool from a description, make the same change across many files, convert, rename, compile, sort or delete many files, fill in many entries, check a whole codebase for bugs.
 EXPERT: a long job of the same size whose steps need judgment, but which can still be handed over in a brief: research a topic across many sources and report, review or audit a whole project, a large refactor of code that is already there.
@@ -724,7 +725,7 @@ export const register: Register = on => {
       // noAsk: "Keep going" was picked, so nothing is offered until the chat grows 50k more. A size of 0 is Settings "Never".
       const noAsk = L.keepGoingHolds(chat, keptAt)
       const canFresh = !blocked && !noAsk && freshAt > 0 && chat > freshAt
-      const tooLong = longAt > 0 && chat >= longAt
+      const tooLong = longAt > 0 && L.longSize(u.context.tokens ?? 0, baseCtx) >= longAt
       const runaway = !blocked && !noAsk && tooLong
       // A long (locked) chat never runs a task on a weaker model than it needs, and never pays to re-write its whole cache: it is
       // shortened in place first, then the stronger model takes over. Where that is not possible (files attached, "Keep going here"
@@ -744,7 +745,9 @@ export const register: Register = on => {
       else {
         const up = upNext
         upNext = undefined
-        const esc = up ?? (current && L.COMPLAINT.test(p.text) ? L.escalate(current, 'you said it is still not right') : null)
+        // On Opus a complaint does not raise the effort by itself: the check sees the last request and picks HIGH only for reasoning trouble
+        // (a bug a fix did not solve), not for a look-and-feel correction. Sonnet still steps up, since its next rung is cheap.
+        const esc = up ?? (current && current.family !== 'opus' && L.COMPLAINT.test(p.text) ? L.escalate(current, 'you said it is still not right') : null)
         if (runaway) {
           // The compaction frees the model, so a real request gets Haiku's pick; "yes" keeps the route, with no Haiku call.
           const a = esc || L.isFollowUp(p.text) ? undefined : await classify($, p.text).catch(() => undefined)
@@ -767,7 +770,7 @@ export const register: Register = on => {
           const a = await classify($, p.text, movable, !!e.attachments?.length || L.mentionsFile(body))
           if (!L.isFollowUp(p.text)) recent = [...recent, p.text].slice(-3) // "yes" is not a task
           // Haiku saw the last request too: "it's not actually this" steps up like "still broken" does.
-          const esc2 = a?.retry && current ? L.escalate(current, 'you said the last result was not right') : null
+          const esc2 = a?.retry && current && current.family !== 'opus' ? L.escalate(current, 'you said the last result was not right') : null
           if (esc2 && current) {
             const moved = (await isOn($, 'stepup')) ? await goUp(esc2) : undefined
             if (moved) return moved
@@ -806,7 +809,7 @@ export const register: Register = on => {
       if (e.agentId === undefined && v.mode !== 'off') {
         if (v.route) {
           model = models[v.route.family]
-          effort = L.floorEffort(v.route.effort, e.effort) // Max effort (the cap below) is the only ceiling, not Claude Code's own setting
+          effort = v.route.effort // the check's pick; Max effort (the cap below) is the only ceiling, not Claude Code's own setting
         }
         if (v.lock !== undefined) model = v.used?.model ?? e.model // locked: the model the chat's cache was written with
       }
@@ -906,7 +909,7 @@ export const register: Register = on => {
         // The turn after a shorten shows whether it helped: if the chat is still nearly as big, nothing more until it grows 50k.
         if (shrunkFrom !== undefined) { if (chat >= shrunkFrom * 0.8) keptAt = chat; shrunkFrom = undefined }
         const longAt = await sizeOf($, choice('longAt'))
-        if (!off && v.mode === 'auto' && !e.isAborted && longAt > 0 && chat >= longAt && !L.keepGoingHolds(chat, keptAt) && !(await isOn($, 'ask', false)))
+        if (!off && v.mode === 'auto' && !e.isAborted && longAt > 0 && L.longSize(u.context.tokens ?? 0, baseCtx) >= longAt && !L.keepGoingHolds(chat, keptAt) && !(await isOn($, 'ask', false)))
           $.clock.after(1000, () => void endShorten($, chat)) // the engine refuses a compaction while the turn is still closing
       }
     } catch { /* bookkeeping only */ }
@@ -947,7 +950,6 @@ export const register: Register = on => {
     const v = read0.route || read0.used ? read0 : { ...read0, used: { model: await $.session.model().catch(() => '') } }
     const now = Math.max(v.now, await $.clock.now())
     const r = v.route
-    const said = `${routeLine(v)} │ ${usageText('5-hour session', v.five, now, v.usageDown)} │ ${usageText('Week', v.week, now, v.usageDown)}`
     // Graphical surfaces draw the card; the terminal keeps the one-line text.
     // Settings: one row of buttons, saved to $.store and read on every step (no model call).
     const { Button } = ui
@@ -1211,30 +1213,42 @@ export const register: Register = on => {
       if (v.mini && !v.off) {
         return (
           <Box key="banner" flexDirection="column" gap={1}>{notice}{addonNotice}{offerCard}{cleanOut}
-            <Box key="mini" flexDirection="row" alignItems="center" justifyContent="space-between" gap={1}>
+            {/* Three groups in a wrapping row: a narrow column moves the last ones to a second line instead of cutting them off (Expand was lost that way). */}
+            <Box key="mini" flexDirection="row" alignItems="center" justifyContent="space-between" gap={1} flexWrap="wrap">
               {/* Every piece has its own alt: the desktop drops an Svg whose alt is empty. */}
               <ui.Svg key="crab" source={miniCrab(chipOf(v).title, v.pose)} alt={routeLine(v)} />
-              <ui.Svg key="d1" source={MINI_DIVIDER} alt="│" />
-              <ui.Svg key="five" source={miniMeter(meterOf('5-hour', v.five, now, v.usageDown))} alt={usageText('5-hour session', v.five, now, v.usageDown)} />
-              <ui.Svg key="d2" source={MINI_DIVIDER} alt="│" />
-              <ui.Svg key="week" source={miniMeter(meterOf('Week', v.week, now, v.usageDown))} alt={usageText('Week', v.week, now, v.usageDown)} />
-              <ui.Svg key="d3" source={MINI_DIVIDER} alt="│" />
-              <ui.Svg key="life" source={miniTokens(tokenText(v.life))} alt={tokenText(v.life)} />
-              <Button key="expand" label="▴" plain dimColor onPress={setMini(false)} />
+              <Box key="meters" flexDirection="row" alignItems="center" gap={1}>
+                <ui.Svg key="five" source={miniMeter(meterOf('5-hour', v.five, now, v.usageDown))} alt={usageText('5-hour session', v.five, now, v.usageDown)} />
+                <ui.Svg key="d2" source={MINI_DIVIDER} alt="│" />
+                <ui.Svg key="week" source={miniMeter(meterOf('Week', v.week, now, v.usageDown))} alt={usageText('Week', v.week, now, v.usageDown)} />
+              </Box>
+              <Box key="tail" flexDirection="row" alignItems="center" gap={1}>
+                <ui.Svg key="life" source={miniTokens(tokenText(v.life))} alt={tokenText(v.life)} />
+                <Button key="expand" label="▴" plain dimColor onPress={setMini(false)} />
+              </Box>
             </Box>
           </Box>
         )
       }
       // The switch on the left, above the crab; settings on the right (laid out like the to-do card's header).
       const row = v.off ? <Box key="row" flexDirection="row">{power}</Box> : (
-        <Box key="row" flexDirection="row" justifyContent="space-between" alignItems="center">
+        <Box key="row" flexDirection="row" justifyContent="space-between" alignItems="center" flexWrap="wrap">
           {power}
-          <Box key="right" flexDirection="row" gap={2} alignItems="center">{[...efforts, gear, <Button key="mini" label="▾ Minimize" plain dimColor onPress={setMini(true)} />]}</Box>
+          <Box key="right" flexDirection="row" gap={2} alignItems="center" flexWrap="wrap">{[...efforts, gear, <Button key="mini" label="▾ Minimize" plain dimColor onPress={setMini(true)} />]}</Box>
         </Box>
       )
       // A native button's hover background is taller than its text line, so a gap keeps the card from covering it.
       if (v.off) return <Box key="banner" flexDirection="column" gap={1}>{notice}{addonNotice}{row}{offerCard}{cleanOut}{todo}{prefsCard}</Box>
-      return <Box key="banner" flexDirection="column" gap={1}>{notice}{addonNotice}{row}<ui.Svg source={bannerSvg(chipOf(v), meterOf('5-hour session', v.five, now, v.usageDown), meterOf('Week', v.week, now, v.usageDown), tokenText(v.life, v.ctx), v.pose)} alt={said} />{offerCard}{cleanOut}{todo}{prefsCard}</Box>
+      const [chipCard, usageCard] = bannerSvg(chipOf(v), meterOf('5-hour session', v.five, now, v.usageDown), meterOf('Week', v.week, now, v.usageDown), tokenText(v.life, v.ctx), v.pose)
+      return (
+        <Box key="banner" flexDirection="column" gap={1}>{notice}{addonNotice}{row}
+          <Box key="cards" flexDirection="row" gap={1} flexWrap="wrap">
+            <ui.Svg key="chip" source={chipCard} alt={routeLine(v)} />
+            <ui.Svg key="usage" source={usageCard} alt={`${usageText('5-hour session', v.five, now, v.usageDown)} │ ${usageText('Week', v.week, now, v.usageDown)}`} />
+          </Box>
+          {offerCard}{cleanOut}{todo}{prefsCard}
+        </Box>
+      )
     }
     if (v.off) return <Box flexDirection="column">{notice}{addonNotice}<Box flexDirection="row">{power}</Box>{offerCard}{cleanOut}{todo}{prefsCard}</Box>
     return (

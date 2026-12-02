@@ -69,22 +69,26 @@ const bar = (y: number, m: Meter) => {
 <text class="t2 num" x="586" y="${y}" font-size="11.5" ${FONT}>${esc(clip(m.sub, 22))}</text>`
 }
 
-export const bannerSvg = (chip: Chip, session: Meter, week: Meter, tokens: string, pose: Pose = 'idle') => {
+// Two cards, not one: the row wraps, so a narrow chat column (a side panel open, the VS Code sidebar) stacks them instead of cutting one off.
+const CHIP_W = 318
+const card = (w: number, body: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${H}" viewBox="0 0 ${w} ${H}">${STYLE}
+<rect class="card" x="0.5" y="0.5" width="${w - 1}" height="${H - 1}" rx="14"/>
+${body}
+</svg>`
+export const bannerSvg = (chip: Chip, session: Meter, week: Meter, tokens: string, pose: Pose = 'idle'): [chip: string, usage: string] => {
   const sub = chip.locked ? `${lockIcon(96, 39)}<text class="t2" x="111" y="50" font-size="12" ${FONT}>${esc(clip(chip.sub, 30))}</text>`
     : `<text class="t2" x="96" y="50" font-size="12" ${FONT}>${esc(clip(chip.sub, 32))}</text>`
   const titleW = Math.min(150, chip.title.length * 8.6)
   const extra = chip.extra ? `<rect x="${96 + titleW + 10}" y="19" width="76" height="18" rx="9" fill="#d97757" opacity=".14"/>
 <text x="${96 + titleW + 48}" y="31.5" text-anchor="middle" font-size="11" font-weight="600" fill="#c2643f" ${FONT}>Extra effort</text>` : ''
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${STYLE}
-<rect class="card" x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="14"/>
-${robot(12, 24, pose)}
+  return [
+    card(CHIP_W, `${robot(12, 24, pose)}
 <text class="t1" x="96" y="32" font-size="15" font-weight="600" letter-spacing="-0.15" ${FONT}>${esc(clip(chip.title, 20))}</text>${extra}
-${sub}
-<line class="div" x1="318" y1="14" x2="318" y2="58" stroke-width="1"/>
-${bar(24, session)}
+${sub}`),
+    card(W - CHIP_W, `<g transform="translate(${-CHIP_W} 0)">${bar(24, session)}
 ${bar(42, week)}
-<text class="t2 num" x="334" y="60" font-size="11.5" ${FONT}>${esc(clip(tokens, 60))}</text>
-</svg>`
+<text class="t2 num" x="334" y="60" font-size="11.5" ${FONT}>${esc(clip(tokens, 60))}</text></g>`),
+  ]
 }
 
 // Minimized: one 24px row (with the app's 10px padding the strip matches the 44px chat box) of separate pieces the row spreads across the strip:

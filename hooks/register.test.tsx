@@ -142,13 +142,36 @@ test('escalation: the same command failing twice steps Sonnet medium up to Sonne
   expect(await step($, 'max')).toEqual({ model: 'claude-sonnet-5-5', effort: 'high' })
 })
 
+test('on Opus a correction does not raise the effort: the check decides (look-and-feel stays medium, a failed bug fix goes high)', async ($, on) => {
+  const w = await boot($, on, { answer: 'OPUS MEDIUM SOLO' })
+  await say($, 'Restyle the menu page header')
+  expect(await step($)).toEqual({ model: 'claude-opus-5-5', effort: 'medium' })
+  w.answer = 'OPUS MEDIUM SOLO RETRY'
+  await say($, 'no, the straws are supposed to be black')
+  expect(await step($)).toEqual({ model: 'claude-opus-5-5', effort: 'medium' })
+  await say($, 'it is still wrong')
+  expect(await step($)).toEqual({ model: 'claude-opus-5-5', effort: 'medium' })
+  w.answer = 'OPUS HIGH SOLO RETRY'
+  await say($, 'the login still does not work after your fix')
+  expect(await step($)).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
+})
+
+test('on Sonnet a correction still steps up (Sonnet high costs less than a wrong answer)', async ($, on) => {
+  const w = await boot($, on, { answer: 'SONNET MEDIUM SOLO' })
+  await say($, 'Add a date field to the form')
+  expect(await step($, 'medium', 'claude-sonnet-5-5')).toEqual({ model: 'claude-sonnet-5-5', effort: 'medium' })
+  w.answer = 'SONNET MEDIUM SOLO RETRY'
+  await say($, 'that is wrong, the date field is missing')
+  expect(await step($, 'medium', 'claude-sonnet-5-5')).toEqual({ model: 'claude-sonnet-5-5', effort: 'high' })
+})
+
 test('model lock: a long chat on Opus stays on Opus; effort still follows the task', async ($, on) => {
   const w = await boot($, on, { answer: 'NORMAL', ctx: 160_000 })
   await say($, 'Check the claude-dashboard plugin for problems')
   expect(await step($)).toEqual({ model: 'claude-opus-5-5', effort: 'medium' })
   w.answer = 'TRIVIAL'
   await say($, 'What does the README say about the install command?')
-  expect(await step($)).toEqual({ model: 'claude-opus-5-5', effort: 'medium' }) // low is not this person's own setting
+  expect(await step($)).toEqual({ model: 'claude-opus-5-5', effort: 'low' }) // a quick question runs at low, on the locked model
 })
 
 test('model lock: a long Sonnet chat that needs Opus is shortened in place, then runs on Opus (no full cache re-write, no lost context)', async ($, on) => {
@@ -302,7 +325,7 @@ test('usage is shared across chats: the highest reading in the window wins, a st
 })
 
 test('an expensive chat waits for a new task: a correction stays, the next new task moves', async ($, on) => {
-  const w = await boot($, on, { answer: 'NORMAL SAME', ctx: 190_000, history: ['Swap the sweet and sour photo on the menu'] })
+  const w = await boot($, on, { answer: 'NORMAL SAME', ctx: 170_000, history: ['Swap the sweet and sour photo on the menu'] })
   await $.turn.start({ text: 'x', turnId: 't1' } as never)
   await $.turn.complete({ turnId: 't1', reason: 'answer', answer: 'done', durationMs: 1, isAborted: false } as never)
   const r = await say($, 'you did not change it, the one on the website is still the old photo')
@@ -460,7 +483,7 @@ test('the gear shows the effort buttons in the same row, with no drawing swapped
   const w = await boot($, on, { store: {} })
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
   await ui.press({ key: 'gear' } as never)
-  expect(await ui.findAll({ type: 'Svg' } as never)).toHaveLength(1) // only the bar's card, nothing swapped in
+  expect(await ui.findAll({ type: 'Svg' } as never)).toHaveLength(2) // only the bar's two cards, nothing swapped in
   await ui.press({ key: 'high' } as never)
   expect(await ui.find({ type: 'Button', key: 'high' } as never)).toBeUndefined()
   expect(w.store!.maxEffort).toBe('high')
@@ -479,7 +502,7 @@ test('the switch turns Autopilot off: the card goes, prompts and steps are left 
   expect(await step($, 'medium', 'claude-sonnet-5-5')).toEqual({ model: 'claude-sonnet-5-5', effort: 'medium' })
   await ui.press({ key: 'power' } as never)
   expect(w.store!.off).toBe(false)
-  expect(await ui.findAll({ type: 'Svg' } as never)).toHaveLength(1)
+  expect(await ui.findAll({ type: 'Svg' } as never)).toHaveLength(2)
   await ui.unmount()
 })
 
@@ -759,6 +782,15 @@ test('a long chat is shortened when the turn ends, with nothing re-sent; a chat 
   await endTurn($, w)
   await endTurn($, w)
   expect(w.commands).toEqual(['compact'])
+})
+
+test('a desktop chat that starts at 80k shortens near 125k on Normal, not 180k: only a bare start is left out of "long"', async ($, on) => {
+  const w = await boot($, on, { store: { base: 80_000, longAt: 100_000 }, answer: 'NORMAL SAME', ctx: 115_000 })
+  await endTurn($, w)
+  expect(w.commands).toEqual([]) // 90k counted
+  w.ctx = 130_000
+  await endTurn($, w)
+  expect(w.commands).toEqual(['compact']) // 105k counted; measured above the 80k start it was only 50k
 })
 
 test('no end-of-turn shorten in a short chat, with "ask first" on, or when the turn was stopped', async ($, on) => {

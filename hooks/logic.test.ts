@@ -190,7 +190,6 @@ test('settings sizes: only a listed option counts, anything else is the default'
 })
 
 test('low effort only when it is the person\'s own setting; a "Sonnet high" answer is hard work, so it goes to Opus', () => {
-  expect([L.floorEffort('low', 'medium'), L.floorEffort('low', 'low'), L.floorEffort('high', 'medium'), L.floorEffort('low', undefined)]).toEqual(['medium', 'low', 'high', 'medium'])
   expect(L.parseRoute('SONNET HIGH')).toMatchObject({ family: 'opus', effort: 'high' })
   expect(L.parseRoute('SONNET MEDIUM')).toMatchObject({ family: 'sonnet', effort: 'medium' })
 })
@@ -259,4 +258,10 @@ test('hand-off: the check word, when a helper is worth it, the cost comparison a
   t = L.tallyHand(t, -0.3)
   expect(t!.paused).toBe(true)
   expect(t!.n).toBe(6)
+})
+
+test('long counts the chat above a bare start only', async () => {
+  expect(L.longSize(130_000, 80_000)).toBe(105_000)
+  expect(L.longSize(130_000, 20_000)).toBe(110_000)
+  expect(L.longSize(10_000, 80_000)).toBe(0)
 })

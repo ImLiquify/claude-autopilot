@@ -88,8 +88,6 @@ export const escalate = (route: Route, reason: string): Route | null => {
 // Escalation may pass only under a small cost cap.
 export const LOCK_AT = 30_000
 export const RANK: Record<Family, number> = { haiku: 0, sonnet: 1, opus: 2 }
-// Low effort only when it is the person's own setting: otherwise a "trivial" guess runs at medium, which costs little on a small job.
-export const floorEffort = <E>(effort: E, own: unknown): E | 'medium' => (effort === 'low' && own !== 'low' ? 'medium' : effort)
 export const ESCALATE_MAX_USD = 0.4
 const WRITE_PER_M = { opus: 5, sonnet: 2.5, haiku: 0.125 } // $ per million cache-write tokens
 // "Keep going" holds for the next 50k of chat, then Shorten is offered again; a chat that shrank since (/compact) starts over.
@@ -101,6 +99,10 @@ export const COLD_AFTER_MS = 3_600_000
 export const isCold = (lastTurnAt: number | undefined, now: number) => lastTurnAt !== undefined && now - lastTurnAt > COLD_AFTER_MS
 // A chat's start-up size is its first reply's context; anything bigger than this is a reopened chat, not a start.
 export const START_MAX = 150_000
+// "Long" counts almost the whole chat: the desktop app starts at ~80k (plugins, connectors), and measuring above that let chats reach
+// 180-240k before shortening. Only a bare start (~20k) is left out, so "Normal" (100k) shortens near 120k.
+export const LONG_BASE_MAX = 25_000
+export const longSize = (total: number, base: number) => Math.max(0, total - Math.min(base, LONG_BASE_MAX))
 export const rewriteUsd = (tokens: number, model = 'opus') =>
   (tokens * WRITE_PER_M[/haiku/i.test(model) ? 'haiku' : /sonnet/i.test(model) ? 'sonnet' : 'opus']) / 1e6
 export const canEscalate = (lock: number | undefined, model = 'opus') => lock === undefined || rewriteUsd(lock, model) <= ESCALATE_MAX_USD

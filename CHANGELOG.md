@@ -2,6 +2,17 @@
 
 Each version's changes, newest first. Autopilot shows the lines under every version newer than yours when it tells you an update is out ("What's new"). Every version is also a [release](https://github.com/ImLiquify/claude-autopilot/releases) with one-click installers, so you can go back to any of them.
 
+## 0.24.0 (2026-12-02)
+- Far less High effort. A correction on Opus ("make it bigger", "the colour is still wrong", "revert that") no longer jumps to High: the check decides, and keeps look-and-feel fixes at Medium. Only a bug an earlier fix did not solve, or Claude stuck in a loop, goes to High. In the author's own chats High effort was 43% of all spend, almost all from such corrections.
+- Quick questions and mechanical changes (a typo, a rename, run a command) now run at Low effort instead of being raised to Medium.
+- A big but clear job (many files, a large refactor) runs at Medium, not High. Extra high is never picked by itself any more, only with `!extra`.
+
+## 0.23.2 (2026-11-26)
+- Long chats are shortened sooner in the desktop app. The chat's size now counts nearly everything Claude re-reads, so "Normal" shortens at about 125k instead of 180-240k. Each message in a long chat re-reads less.
+
+## 0.23.1 (2026-11-17)
+- The bar no longer gets cut off in a narrow chat column (a side panel open, or the VS Code sidebar). Its pieces move to a second line instead, and the Expand button stays reachable.
+
 ## 0.23.0 (2026-11-15)
 - Hand-off: a long build or a bulk file job is given to a Sonnet helper that works in its own small chat. Your chat's model writes the brief, checks the result and polishes it. In a test build this cost about a quarter less than the cheapest run without it.
 - Every hand-off is measured against doing the work in the chat. If the last five together cost more, hand-offs pause by themselves.

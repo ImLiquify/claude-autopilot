@@ -5,7 +5,7 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue" alt="License: MIT"/></a>
   <img src="https://img.shields.io/badge/Claude%20Code-plugin-d97757" alt="Claude Code plugin"/>
-  <img src="https://img.shields.io/badge/version-0.23.0-informational" alt="Version 0.23.0"/>
+  <img src="https://img.shields.io/badge/version-0.24.0-informational" alt="Version 0.24.0"/>
   <img src="https://img.shields.io/badge/tests-103%20passing-brightgreen" alt="103 tests passing"/>
 </p>
 
@@ -20,7 +20,7 @@ Most Claude Code sessions run every message on the same big model at the same ef
 
 Autopilot fixes that automatically. Install it once and keep working the way you do now.
 
-- **Right effort, every message.** A tiny Haiku check (about 250 tokens) rates each request. Routine work runs on **Sonnet** and hard problems on **Opus**, each at the effort it needs.
+- **Right effort, every message.** A small Sonnet check (about 700 tokens) rates each request. Routine work runs on **Sonnet** and hard problems on **Opus**, each at the effort it needs.
 - **Cheap search helpers.** Explore and search subagents run on Haiku: they only find and list, and the main chat does the thinking. Other helpers keep their own model.
 - **Cache-friendly by design.** In long chats the model is locked so the prompt cache is never thrown away.
 - **Always know where you stand.** Your 5-hour and weekly limits, with reset times, live above the prompt.
@@ -77,19 +77,20 @@ Restart Claude afterwards. To come back to the newest version, press **Update** 
 ## How it works
 
 <p align="center">
-  <img src="docs/how-it-works.svg" width="900" alt="Diagram: your message goes to a Haiku check, which sends it to Sonnet low to high, or Opus medium to xhigh. Guards keep running: model lock, step up, fresh start, effort cap."/>
+  <img src="docs/how-it-works.svg" width="900" alt="Diagram: your message goes to a small Sonnet check, which sends it to Sonnet low to high, or Opus medium to xhigh. Guards keep running: model lock, step up, fresh start, effort cap."/>
 </p>
 
 ### 1. Every message gets the right model
 
-Before Claude starts on your message, Autopilot asks Haiku one question: *what model and effort does this need?* Autopilot runs exactly that pick. Haiku only routes: your messages are answered by Sonnet or Opus, at the setting that fits the task (Sonnet high stays Sonnet high, not bumped to Opus to be safe).
+Before Claude starts on your message, Autopilot makes one small Sonnet call that asks: *what model and effort does this need?* Autopilot runs exactly that pick. The check only routes: your messages are answered by Sonnet or Opus, at the setting that fits the task, and never more.
 
 | You ask for | Autopilot picks |
 |---|---|
 | Start the server, a typo, a rename, a quick question | **Sonnet · low** |
-| Routine features, styling, tests, ordinary bug fixes | **Sonnet · low to high** |
-| Planning, architecture, unclear bugs, big refactors, security | **Opus · medium to high** |
-| Heavy animation, WebGL / 3D, many files at once | **Opus · xhigh** (shows ⚡ extra effort) |
+| Routine features, tests, a bug whose cause is given | **Sonnet · medium** |
+| Design, writing, advice, unclear bugs, big but clear jobs, corrections to how something looks | **Opus · medium** |
+| Planning, security, code reviews, a bug a fix did not solve, heavy animation, a whole app | **Opus · high** |
+| Only when you ask (`!extra`) | **Opus · xhigh** (shows ⚡ extra effort) |
 
 **You never pick a model.** The check (a small Sonnet call, about 700 tokens) names the kind of request, and each kind has its setting:
 
@@ -99,9 +100,9 @@ Before Claude starts on your message, Autopilot asks Haiku one question: *what m
 
 Three guards sit on top:
 
-- **Low effort only if low is your own setting.** Otherwise a "trivial" guess runs at medium.
+- **Low effort for quick questions and mechanical changes,** whatever Claude Code's own setting is.
 - **The model never moves down in the middle of a chat.** A switch re-writes the whole chat, which costs more than the cheaper model saves on a small job. Small chats start on Sonnet and stay cheap; the model can also move down after a `/compact` or an hour away.
-- **It moves up as soon as a message needs it,** and straight to high effort if you say an answer was wrong.
+- **It moves up as soon as a message needs it,** On Sonnet, saying an answer was wrong moves it straight to high effort. On Opus a correction does not raise the effort by itself: "make it bigger" or "the colour is still wrong" stays at medium, and only a bug an earlier fix did not solve goes to high.
 
 Most of the saving comes from keeping chats short (section 4). Want it cheaper still? `/route sonnet` runs everything on Sonnet.
 
@@ -121,11 +122,11 @@ So once a chat passes about 60k tokens, Autopilot **locks the model**. Effort ca
 
 ### 3. It steps up when Claude is stuck
 
-Haiku's guess is checked against what actually happens. Autopilot moves effort **straight up to high** (then Sonnet to Opus) when:
+The check's guess is checked against what actually happens. Autopilot moves effort **straight up to high** (then Sonnet to Opus) when:
 
 - the same command fails twice,
 - Claude keeps re-editing the same spot, or
-- you say something like "still broken" or "that didn't fix it".
+- you say something like "still broken" or "that didn't fix it" while on Sonnet (on Opus, the check decides: a look-and-feel correction stays at medium).
 
 If Claude gets stuck mid-reply in a long chat, switching models right then would re-write the whole cache, so it doesn't. Instead your next message shortens the chat and continues on the stronger model, as described above (or offers to, if you have Ask me first on). A toast tells you this; there is nothing for you to do.
 
@@ -133,8 +134,8 @@ If Claude gets stuck mid-reply in a long chat, switching models right then would
 
 Every message re-sends the whole chat. A big chat therefore costs more on every message, and answers get vaguer as it grows. Autopilot handles this two ways, depending on whether you are still on the same task:
 
-- **Same task, very long chat** (over about 100k tokens). Autopilot runs Claude Code's own `/compact`, told to keep your exact requests and preferences, decisions, files, open errors and what is half-done. You stay in the same chat: the older part becomes a summary and the latest messages stay as they are, so Claude carries on without you re-explaining anything. This runs when Claude finishes a turn, while the chat is still cheap to summarize, so it also covers messages with files or images. If that did not run, it happens on your next message instead, which is then sent on the shorter chat.
-- **A new, unrelated task** (chat over about 60k tokens, and Haiku judges your message unrelated). The old details would only add cost, so Autopilot runs `/compact` with a short summary. You stay in the same chat, your old messages stay, and your message is then sent.
+- **Same task, very long chat** (over about 125k tokens in all). Autopilot runs Claude Code's own `/compact`, told to keep your exact requests and preferences, decisions, files, open errors and what is half-done. You stay in the same chat: the older part becomes a summary and the latest messages stay as they are, so Claude carries on without you re-explaining anything. This runs when Claude finishes a turn, while the chat is still cheap to summarize, so it also covers messages with files or images. If that did not run, it happens on your next message instead, which is then sent on the shorter chat.
+- **A new, unrelated task** (chat over about 60k tokens, and the check judges your message unrelated). The old details would only add cost, so Autopilot runs `/compact` with a short summary. You stay in the same chat, your old messages stay, and your message is then sent.
 
 Both sizes can be changed in ⚙ Settings (Sooner, Normal, Later or Never). They count only the conversation, not the setup each chat starts with: the smallest first reply Autopilot has seen.
 
@@ -154,7 +155,7 @@ The **Autopilot: On** switch on the left of that row turns the whole mod off and
   <img src="docs/banner-off.svg" width="730" alt="The bar switched off: only Autopilot: Off remains"/>
 </p>
 
-**Minimize.** Click **▾ Minimize** (top right of the bar) to shrink the card to a single strip: the crab with the model and effort, the 5-hour and Week meters, and your lifetime tokens. The switch, Max effort, to-do list and settings are hidden until you click **▴** to expand again. Update notices and the "Start a new chat?" card still appear. Your choice is remembered across restarts, but is read when a chat starts, so chats already open need a restart to pick it up. The button is hidden while Autopilot is off.
+**Minimize.** Click **▾ Minimize** (top right of the bar) to shrink the card to a single strip: the crab with the model and effort, the 5-hour and Week meters, and your lifetime tokens. The switch, Max effort, to-do list and settings are hidden until you click **▴** to expand again. Update notices and the "Shorten this chat?" card still appear. In a narrow chat column (a side panel open, or the VS Code sidebar) the bar's pieces move to a second line instead of being cut off. Your choice is remembered across restarts, but is read when a chat starts, so chats already open need a restart to pick it up. The button is hidden while Autopilot is off.
 
 <p align="center">
   <img src="docs/banner-heavy.svg" width="730" alt="The bar on a heavy task, Max effort opened: Low, Medium, High, a ticked Extra high and Done above a card showing Opus · xhigh with the Extra effort tag"/>
@@ -171,12 +172,14 @@ The ⚙ to the right of ＋ on the to-do card opens a **Settings** card. Everyth
 | Lean code (On) | One short rule cuts tokens on code work; writing and advice are answered in full | No rule is added |
 | Plugins only when asked (On) | Other plugins' skills and agents are listed by name and load when you ask for them; Superpowers and Ponytail skip their start-up text | Every plugin loads its full descriptions into every chat |
 | Pick the best model for each message (On) | Autopilot picks the model and effort | Claude uses the model you picked yourself. The effort cap still applies |
-| Ask me before shortening a chat or starting a new one (Off) | A card asks first; you choose | It happens by itself |
+| Ask me before shortening a chat (Off) | A card asks first; you choose | It happens by itself |
 | Try harder by itself when Claude gets stuck (On) | Effort, then the model, goes up one step when you say it's wrong or a command keeps failing | Stays where it is until you type `!high` or `!opus` |
 | Use the cheapest model for file searches (On) | Search helpers run on Haiku | Search helpers use your main model: costs more, searches slightly better |
+| Hand long jobs to a helper with its own small chat (On) | A long build or a bulk file job goes to a Sonnet helper; your chat's model briefs it and checks the result. Pauses by itself if the last five hand-offs cost more than they saved | All work stays in your chat |
 | Map each project so Claude reads fewer files (On) | graphify keeps a code map of each project | No map is made or updated |
 | Keep a log of why each model was picked (On) | `trace.json` keeps the last 40 decisions, with the first 60 characters of each message | Nothing is logged |
 | Tell me when an update is out (On) | Checks GitHub once per chat | No check |
+| Warn me before I reach a usage limit (On) | A notice at 80% and at 95% of your 5-hour or weekly limit | No notice |
 
 **Sizes**, each a row of choices. The line under each row shows the exact number:
 
@@ -266,7 +269,7 @@ A full list, so you know what you are installing.
 
 | When | Model | Size |
 |---|---|---|
-| Each message you type (at most 60 an hour) | Haiku | about 250 tokens |
+| Each message you type (at most 60 an hour) | Sonnet | about 700 tokens |
 | Shortening a chat | Your current model, through `/compact` | reads the chat and writes its summary |
 | Shortening a long chat | Claude Code's own `/compact` | the same call `/compact` makes |
 | Pressing **Clean** | Haiku | reads your global CLAUDE.md once, about 2-4k tokens |
@@ -314,11 +317,11 @@ Your to-do list and settings are kept in Claude Code's own plugin storage. Graph
 
 ## FAQ
 
-**Does the Haiku check cost more than it saves?**
-It's about 250 tokens on Haiku per message. It picks the effort and spots new tasks, so a long chat can be shortened when you change task, which is where most of the savings come from.
+**Does the check cost more than it saves?**
+It's about 700 tokens on Sonnet per message. It picks the effort and spots new tasks, so a long chat can be shortened when you change task, which is where most of the savings come from.
 
 **Will it ever pick a model that's too weak?**
-Haiku is told to name the higher setting when it is torn, Opus handles anything that needs deep reasoning. If Claude gets stuck, Autopilot steps up by itself, and you can always prefix `!opus` for high effort.
+The check is told to name the higher setting when it is torn, Opus handles anything that needs deep reasoning. If Claude gets stuck, Autopilot steps up by itself, and you can always prefix `!opus` for high effort.
 
 **Can I turn it off?**
 Each feature has an On/Off button in ⚙ settings. The **Autopilot: On** switch turns the whole mod off in every chat. To remove it, run `/plugin` and uninstall it.
