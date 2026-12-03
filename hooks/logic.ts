@@ -51,8 +51,10 @@ export const parseRoute = (answer: string): Route | undefined => {
   // Haiku only routes; a stray HAIKU answer gets Sonnet's lowest rung, so main replies stay on Sonnet or Opus.
   if (up.includes('HAIKU')) return { family: 'sonnet', effort: 'low', tier: 'TRIVIAL', reason: 'quick task' }
   const family: Family | undefined = up.includes('OPUS') ? 'opus' : up.includes('SONNET') ? 'sonnet' : undefined
-  const effort = [...EFFORTS].reverse().find(e => up.includes(e.toUpperCase())) // xhigh before high
-  if (!family || !effort) { const t = parseTier(answer); return t && routeFor(t) }
+  // The check never picks xhigh (only !extra does): an XHIGH or HEAVY answer anyway runs at high.
+  const found = [...EFFORTS].reverse().find(e => up.includes(e.toUpperCase())) // xhigh before high
+  const effort = found === 'xhigh' ? 'high' : found
+  if (!family || !effort) { const t = parseTier(answer); return t && routeFor(t === 'HEAVY' ? 'HARD' : t) }
   const tier = TIERS[EFFORTS.indexOf(effort)]!
   // "Sonnet, but high effort" means Haiku found it hard: hard work goes to Opus. Measured: it gave that answer for open bugs and deep explanations.
   const hard = EFFORTS.indexOf(effort) >= EFFORTS.indexOf('high')
@@ -99,10 +101,9 @@ export const COLD_AFTER_MS = 3_600_000
 export const isCold = (lastTurnAt: number | undefined, now: number) => lastTurnAt !== undefined && now - lastTurnAt > COLD_AFTER_MS
 // A chat's start-up size is its first reply's context; anything bigger than this is a reopened chat, not a start.
 export const START_MAX = 150_000
-// "Long" counts almost the whole chat: the desktop app starts at ~80k (plugins, connectors), and measuring above that let chats reach
-// 180-240k before shortening. Only a bare start (~20k) is left out, so "Normal" (100k) shortens near 120k.
-export const LONG_BASE_MAX = 25_000
-export const longSize = (total: number, base: number) => Math.max(0, total - Math.min(base, LONG_BASE_MAX))
+// "Long" counts only the chat above its start-up size: a compaction can never go below that start (~70-80k on the desktop app)
+// plus a ~30k summary, so shortening a chat of 50k saves ~20k a step and costs a re-written cache, a summary and ~30 s of waiting.
+export const longSize = (total: number, base: number) => Math.max(0, total - base)
 export const rewriteUsd = (tokens: number, model = 'opus') =>
   (tokens * WRITE_PER_M[/haiku/i.test(model) ? 'haiku' : /sonnet/i.test(model) ? 'sonnet' : 'opus']) / 1e6
 export const canEscalate = (lock: number | undefined, model = 'opus') => lock === undefined || rewriteUsd(lock, model) <= ESCALATE_MAX_USD
@@ -359,4 +360,24 @@ export type HandTally = { n: number; saved: number; last: number[]; paused?: boo
 export const tallyHand = (t: HandTally | undefined, saved: number): HandTally => {
   const last = [...(t?.last ?? []), saved].slice(-5)
   return { n: (t?.n ?? 0) + 1, saved: (t?.saved ?? 0) + saved, last, paused: last.length === 5 && last.reduce((a, b) => a + b, 0) < 0 }
+}
+
+// ---------- The mascot between turns: it looks around, then plays (a random activity, never the same one twice
+// running), rests, plays again, and falls asleep once nothing has happened for 15 minutes.
+export const ACTS = ['guitar', 'games', 'rope', 'juggle'] as const
+export type Act = (typeof ACTS)[number]
+export const SLEEP_MS = 15 * 60_000
+export const PLAY_AFTER_MS = 30_000 // looking around first
+export const PLAY_MS = 60_000 // one activity
+export const REST_MS = 45_000 // looking around between activities
+// Where ms of idle time falls: looking around, the n-th activity (0, 1, ...), or asleep.
+export const idleStage = (ms: number): 'idle' | 'sleep' | number => {
+  if (ms >= SLEEP_MS) return 'sleep'
+  if (ms < PLAY_AFTER_MS) return 'idle'
+  const t = ms - PLAY_AFTER_MS, round = PLAY_MS + REST_MS
+  return t % round < PLAY_MS ? Math.floor(t / round) : 'idle'
+}
+export const pickAct = (prev?: Act, r = Math.random()): Act => {
+  const pool = ACTS.filter(a => a !== prev)
+  return pool[Math.min(pool.length - 1, Math.floor(r * pool.length))]!
 }

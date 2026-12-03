@@ -13,7 +13,7 @@ export type ApView = {
   used?: { model: string; effort?: string }
   now: number
   note?: string
-  pose?: 'idle' | 'think' | 'work' // the mascot: blinking, thinking, walking
+  pose?: 'idle' | 'think' | 'work' | 'sleep' | 'guitar' | 'games' | 'rope' | 'juggle' // the mascot: looking around, thinking, typing, asleep, or playing (L.ACTS)
   todoOpen?: boolean // the to-do card under the bar is expanded
   mini?: boolean // minimized: only the crab and the session ring show
   off?: boolean // the on/off switch: off, Autopilot leaves prompts, models and effort to the engine

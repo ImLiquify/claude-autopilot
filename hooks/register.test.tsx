@@ -91,10 +91,10 @@ test('a chat that starts on a routine job runs on Sonnet, and moves up when a la
   expect(await step($, 'max')).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
 })
 
-test('HEAVY prompt runs on Opus xhigh', async ($, on) => {
-  await boot($, on, { answer: 'HEAVY' })
+test('the check never picks xhigh: a HEAVY or XHIGH answer runs on Opus high (only !extra gets xhigh)', async ($, on) => {
+  await boot($, on, { answer: 'OPUS XHIGH SOLO' })
   await say($, 'Build a frame-by-frame WebGL particle animation for the landing page hero')
-  expect(await step($, 'max')).toEqual({ model: 'claude-opus-5-5', effort: 'xhigh' })
+  expect(await step($, 'max')).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
 })
 
 test('max effort set later (or in another chat) caps a HEAVY route at high', async ($, on) => {
@@ -363,7 +363,7 @@ test('start size is per chat: a 95k first reply counts as 0k, so the model does 
   const store: Record<string, unknown> = {}
   const w = await boot($, on, { store, turns: 1, answer: 'SONNET MEDIUM', ctx: 95_000 })
   await $.session.measure({ context: { tokens: 95_000, window: 200_000 }, rateLimits: [], changed: ['context'] } as never)
-  expect(store.base).toBe(95_000)
+  expect(store['base:other']).toBe(95_000)
   await say($, 'Add a settings page')
   expect(await step($)).toEqual({ model: 'claude-sonnet-5-5', effort: 'medium' })
   w.ctx = 120_000 // 25k of growth: still free
@@ -376,7 +376,7 @@ test('a big first reply does not raise the start size: the smallest start seen i
   const store: Record<string, unknown> = { base: 60_000 }
   const w = await boot($, on, { store, turns: 1, answer: 'OPUS MEDIUM', ctx: 110_000 })
   await $.session.measure({ context: { tokens: 110_000, window: 200_000 }, rateLimits: [], changed: ['context'] } as never)
-  expect(store.base).toBe(60_000)
+  expect(store['base:other']).toBe(60_000) // the old shared figure is carried over, then kept per app
   await say($, 'Plan the billing rewrite')
   expect((await step($)).model).toBe('claude-opus-5-5')
   w.answer = 'SONNET MEDIUM'
@@ -784,13 +784,16 @@ test('a long chat is shortened when the turn ends, with nothing re-sent; a chat 
   expect(w.commands).toEqual(['compact'])
 })
 
-test('a desktop chat that starts at 80k shortens near 125k on Normal, not 180k: only a bare start is left out of "long"', async ($, on) => {
+test('a desktop chat that starts at 80k shortens only once the chat itself passes 100k: earlier costs more than it saves', async ($, on) => {
   const w = await boot($, on, { store: { base: 80_000, longAt: 100_000 }, answer: 'NORMAL SAME', ctx: 115_000 })
   await endTurn($, w)
-  expect(w.commands).toEqual([]) // 90k counted
+  expect(w.commands).toEqual([]) // 35k of chat
   w.ctx = 130_000
   await endTurn($, w)
-  expect(w.commands).toEqual(['compact']) // 105k counted; measured above the 80k start it was only 50k
+  expect(w.commands).toEqual([]) // 50k of chat: a ~30k summary would save too little
+  w.ctx = 185_000
+  await endTurn($, w)
+  expect(w.commands).toEqual(['compact']) // 105k of chat
 })
 
 test('no end-of-turn shorten in a short chat, with "ask first" on, or when the turn was stopped', async ($, on) => {
@@ -803,6 +806,21 @@ test('no end-of-turn shorten in a short chat, with "ask first" on, or when the t
   await $.turn.complete({ turnId: 't1', reason: 'answer', answer: '', durationMs: 1, isAborted: true } as never)
   for (let i = 0; i < 150; i++) await w.clock!.advance(10)
   expect(w.commands).toEqual([])
+})
+
+test('between turns the mascot looks around, plays an activity, and sleeps after 15 minutes, in the full card and minimized', async ($, on) => {
+  const w = await boot($, on, { store: {} })
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  const chip = async () => String(((await ui.findAll({ type: 'Svg' } as never)) as { props: { source: string } }[])[0]?.props.source)
+  await w.clock!.advance(5_000)
+  expect(await chip()).toContain('class="look"')
+  for (let i = 0; i < 7; i++) await w.clock!.advance(5_000)
+  expect(await chip()).toMatch(/class="(gtr|pad|rope|jug)0"/)
+  for (let i = 0; i < 180; i++) await w.clock!.advance(5_000)
+  expect(await chip()).toContain('class="t2 z z1"')
+  await ui.press({ key: 'mini' } as never)
+  expect(await chip()).toContain('class="t2 z z1"')
+  await ui.unmount()
 })
 
 test('minimize: Minimize leaves the crab and ring with an Expand button, remembered; Expand brings the full card back', async ($, on) => {
@@ -936,4 +954,15 @@ test('shortening keeps the files the user gave', async ($, on) => {
   await say($, 'Now write a CSV export for the reports screen')
   for (let i = 0; i < 50 && !w.compactFocus; i++) await w.clock!.advance(10)
   expect(w.compactFocus).toContain('every file, image or document the user gave or named')
+})
+
+test('a bare "yes, go ahead" keeps the last pick without asking the check again', async ($, on) => {
+  const w = await boot($, on, { answer: 'OPUS HIGH' })
+  await say($, 'Plan the billing rewrite')
+  expect(await step($)).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
+  const asked = w.classified
+  w.answer = 'SONNET LOW'
+  await say($, 'yes, go ahead')
+  expect(w.classified).toBe(asked)
+  expect(await step($)).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
 })

@@ -29,8 +29,10 @@ test('routing table: each tier gets its model and effort', async () => {
   expect(L.parseTier('?')).toBeUndefined()
 })
 
-test('the check names model and effort: every effort works on Opus, and Sonnet up to medium (above that is hard work: Opus)', async () => {
-  for (const e of L.EFFORTS) expect(L.parseRoute(`OPUS ${e.toUpperCase()}`)).toMatchObject({ family: 'opus', effort: e })
+test('the check names model and effort: every effort up to high works on Opus (XHIGH runs at high), and Sonnet up to medium', async () => {
+  expect(L.parseRoute('OPUS XHIGH')).toMatchObject({ family: 'opus', effort: 'high' })
+  expect(L.parseRoute('HEAVY')).toMatchObject({ family: 'opus', effort: 'high' })
+  for (const e of L.EFFORTS.filter(x => x !== 'xhigh')) expect(L.parseRoute(`OPUS ${e.toUpperCase()}`)).toMatchObject({ family: 'opus', effort: e })
   for (const e of ['low', 'medium'] as const) expect(L.parseRoute(`SONNET ${e.toUpperCase()}`)).toMatchObject({ family: 'sonnet', effort: e })
   expect(L.parseRoute('HARD')).toMatchObject({ family: 'opus', effort: 'high' })
   expect(L.parseRoute('?')).toBeUndefined()
@@ -261,7 +263,20 @@ test('hand-off: the check word, when a helper is worth it, the cost comparison a
 })
 
 test('long counts the chat above a bare start only', async () => {
-  expect(L.longSize(130_000, 80_000)).toBe(105_000)
+  expect(L.longSize(130_000, 80_000)).toBe(50_000)
   expect(L.longSize(130_000, 20_000)).toBe(110_000)
   expect(L.longSize(10_000, 80_000)).toBe(0)
+})
+
+test('idle stages: look around 30 s, play a minute, rest, play again, asleep at 15 minutes', async () => {
+  expect(L.idleStage(0)).toBe('idle')
+  expect(L.idleStage(30_000)).toBe(0)
+  expect(L.idleStage(90_000)).toBe('idle')
+  expect(L.idleStage(135_000)).toBe(1)
+  expect(L.idleStage(15 * 60_000)).toBe('sleep')
+})
+
+test('the next activity is random but never the one just played', async () => {
+  for (const r of [0, 0.3, 0.6, 0.999]) expect(L.pickAct('guitar', r)).not.toBe('guitar')
+  expect(new Set([0, 0.3, 0.6, 0.999].map(r => L.pickAct(undefined, r))).size).toBe(4)
 })

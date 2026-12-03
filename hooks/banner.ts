@@ -19,42 +19,234 @@ const STYLE = `<style>
 @media (prefers-color-scheme: dark){.card{fill:#262522;stroke:#38362f}.t1{fill:#efede7}.t2{fill:#a8a49a}.trkf{fill:#3a3833}.div{stroke:#38362f}.trk{stroke:#3a3833}}
 .num{font-variant-numeric:tabular-nums}
 .lid{animation:blink 4s infinite}
+.look{animation:look 6s step-end infinite}.lt{animation:lt 6s step-end infinite}.lb{animation:lb 6s step-end infinite}
 .bob{animation:bob 1.2s ease-in-out infinite}.tap{animation:tap .3s steps(1) infinite}
 .d1,.d2,.d3{animation:dot 1.2s infinite}.d2{animation-delay:.2s}.d3{animation-delay:.4s}
+.z{animation:zz 3s ease-out infinite backwards}.z2{animation-delay:1s}.z3{animation-delay:2s}
+.nt{animation:nt 2.4s ease-out infinite backwards}.nt2{animation-delay:.8s}.nt3{animation-delay:1.6s}
 @keyframes blink{0%,92%,100%{opacity:0}95%{opacity:1}}
-@keyframes bob{50%{transform:translateY(-4px)}}
-@keyframes tap{50%{transform:translateY(4px)}}
+@keyframes look{0%{transform:translateX(0)}18%{transform:translateX(-1px)}38%{transform:translateX(0)}50%{transform:translateX(1px)}70%{transform:translateX(0)}}
+@keyframes lt{0%{opacity:0}84%{opacity:1}88%{opacity:0}}
+@keyframes lb{0%{opacity:0}85%{opacity:1}87%{opacity:0}}
+@keyframes bob{50%{transform:translateY(-1px)}}
+@keyframes tap{50%{transform:translateY(1px)}}
 @keyframes dot{0%,100%{opacity:.2}50%{opacity:1}}
+@keyframes zz{0%{opacity:0;transform:translate(0,0)}25%,70%{opacity:1}100%{opacity:0;transform:translate(.4px,-.6px)}}
+@keyframes nt{0%{opacity:0;transform:translate(0,0)}20%,65%{opacity:1}100%{opacity:0;transform:translate(1.2px,-.9px)}}
 @media (prefers-reduced-motion: reduce){*{animation:none!important}}
 </style>`
 
-// The pixel Claude mascot beside a laptop seen from the side, on an 18 x 8 grid. Idle: the lid is shut.
-// Thinking: the lid is open and it watches the screen. Working: it crouches, looks at the screen and taps the keys.
-// u is a whole number of pixels so every block draws the same size, and every block sits on whole units.
-// Keep u (and x, y) multiples of 4: at 125% / 175% Windows scaling a 2px block is 2.5 / 3.5 screen pixels and
-// the eyes and legs round unevenly; 4px is whole screen pixels at every scale. An SVG image can't query the scale.
-export type Pose = 'idle' | 'think' | 'work'
+// The pixel Claude crab, drawn once on its own canvas of whole blocks and only scaled: the full card and the
+// minimized strip show the same drawing and the same animation, at two sizes.
+// The canvas is CANVAS_W x CANVAS_H blocks; the body starts TOP blocks down, leaving room above for headphones, ropes and Zs.
+// Idle: the lid is shut, the eyes look left, then right, then it blinks; now and then it plays (an activity, see L.ACTS).
+// Asleep: eyes shut, Zs float up. Thinking: the lid is open and it watches the screen. Working: it crouches and types.
+// Every block sits on whole units, so a block is u pixels. Keep u = 4 (full) and 3.2 (minimized): at 125% Windows scaling
+// both are whole screen pixels (5 and 4), and 4 is whole at every scale; otherwise eyes and legs round unevenly.
+// The eyes stay at least a block inside the body, even when they look aside: at the edge they melt into the background.
+export type Pose = 'idle' | 'think' | 'work' | 'sleep' | L.Act
 type Px = [number, number, number, number][]
-const BODY: Px = [[8, 0, 8, 6], [16, 2, 2, 2]]
+export const CANVAS_W = 23
+export const CANVAS_H = 12
+const TOP = 4
+const CLAY = '#d97757', INK = '#1f1e1b', GREY = '#8a867c', WOOD = '#a0582c', DARK = '#3b2417'
+const px = (list: Px, fill = CLAY, attrs = '') => list.map(([x, y, w, h]) => `<rect${attrs} x="${x}" y="${y}" width="${w}" height="${h}"${fill && ` fill="${fill}"`}/>`).join('')
+const BODY: Px = [[8, 0, 8, 6]]
+const ARM_L: Px = [[6, 2, 2, 2]], ARM_R: Px = [[16, 2, 2, 2]]
 const LEGS: Px = [[8, 6, 1, 2], [10, 6, 1, 2], [13, 6, 1, 2], [15, 6, 1, 2]]
-// fine: the original (GitHub) eyes and dots on half blocks; crisp only when half a block is whole screen pixels (u = 3.2 at 125%).
-const robot = (x: number, y: number, pose: Pose, u = 4, fine = false) => {
-  const px = (list: Px, fill = '#d97757', cls = '') => list.map(([a, b, w, h]) => `<rect${cls && ` class="${cls}"`} x="${+(a * u).toFixed(2)}" y="${+(b * u).toFixed(2)}" width="${+(w * u).toFixed(2)}" height="${+(h * u).toFixed(2)}" fill="${fill}"/>`).join('')
-  const open = pose !== 'idle', work = pose === 'work'
-  // Base on the ground; the lid leans back from the hinge so its screen faces the crab, or lies shut on the base.
-  const laptop = px([[2, 7, 5, 1], ...(open ? [[2, 6, 1, 1], [1, 5, 1, 1], [0, 4, 1, 1]] as Px : [[2, 6, 5, 1]] as Px)], '#8a867c')
-  // Eyes slide toward the screen while it watches it.
-  // A blink is a body-coloured lid flashing over each eye: the app's renderer squashed eyes scaled about their centre.
-  const eyeAt: Px = fine ? (open ? [[9, 2, 1, 1.5], [12, 2, 1, 1.5]] : [[10, 1.5, 1, 1.5], [13, 1.5, 1, 1.5]])
-    : open ? [[9, 2, 1, 2], [12, 2, 1, 2]] : [[10, 1, 1, 2], [13, 1, 1, 2]]
-  const eyes = px(eyeAt, '#1f1e1b') + px(eyeAt, '#d97757', 'lid').replace(/<rect /g, '<rect opacity="0" ')
-  // The arm by the laptop: level at rest, lowered to the keys while typing.
-  const arm = work ? `<g class="tap">${px([[6, 4, 2, 1]])}</g>` : px([[6, 2, 2, 2]])
-  const [d1, d2, d3, dy] = fine ? [13.5, 15, 16.5, -2.5] : [13, 15, 17, -2]
-  const dots = pose === 'think' ? px([[d1, dy, 1, 1]], '#d97757', 'd1') + px([[d2, dy, 1, 1]], '#d97757', 'd2') + px([[d3, dy, 1, 1]], '#d97757', 'd3') : ''
-  return `<g transform="translate(${x} ${y})" shape-rendering="crispEdges">${laptop}${px(LEGS)}
-<g transform="translate(0 ${work ? u : 0})"><g class="${pose === 'think' ? 'bob' : ''}">${px(BODY)}${eyes}${arm}</g></g>${dots}</g>`
+const EYES: Px = [[10, 1, 1, 2], [13, 1, 1, 2]]
+// A blink is a body-coloured lid over each eye (top half, then all of it): the app's renderer squashed eyes scaled about their centre.
+const blink = (eyes: Px) => px(eyes, CLAY, ' opacity="0" class="lid"')
+type Look = { arms?: Px; eyes?: string; legs?: Px; back?: string; front?: string; dy?: number }
+const crab = (o: Look = {}) => {
+  const art = `${o.back ?? ''}${px(o.legs ?? LEGS)}${px(BODY)}${px(o.arms ?? [...ARM_L, ...ARM_R])}${o.eyes ?? px(EYES, INK) + blink(EYES)}${o.front ?? ''}`
+  return o.dy ? `<g transform="translate(0 ${o.dy})">${art}</g>` : art
 }
+
+// A flip-book: one frame shows at a time, each for ms. Frame 0 alone stays up when motion is reduced.
+const flip = (name: string, ms: number, frames: string[]) => {
+  const n = frames.length, s = (k: number) => `${+(k * ms / 1000).toFixed(3)}s`
+  const css = `<style>@keyframes ${name}{0%{opacity:1}${+(100 / n).toFixed(3)}%,100%{opacity:0}}${frames.map((_, i) => `.${name}${i}{animation:${name} ${s(n)} step-end ${s(i)} infinite}`).join('')}</style>`
+  return css + frames.map((f, i) => `<g class="${name}${i}"${i ? ' opacity="0"' : ''}>${f}</g>`).join('')
+}
+
+// Props (laptop, guitar, controller, rope, balls, notes) are drawn as shapes, then filled in on a grid of half blocks: boxy
+// like the crab, but fine enough for a real guitar and a real controller. Each half block takes the colour of the last shape
+// over its centre; a run of one colour along a row becomes part of one path. The crab itself stays in whole blocks.
+const G = .5
+type P = [number, number]
+type At = (x: number, y: number) => P
+type Sh = { c: string; box: [number, number, number, number]; hit: (x: number, y: number) => boolean }
+const same: At = (x, y) => [x, y]
+const poly = (pts: P[], c: string): Sh => ({
+  c, box: [Math.min(...pts.map(p => p[0])), Math.min(...pts.map(p => p[1])), Math.max(...pts.map(p => p[0])), Math.max(...pts.map(p => p[1]))],
+  hit: (x, y) => {
+    let k = false
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [xi, yi] = pts[i]!, [xj, yj] = pts[j]!
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) k = !k
+    }
+    return k
+  },
+})
+const box = (x: number, y: number, w: number, h: number, c: string, at = same) => poly([at(x, y), at(x + w, y), at(x + w, y + h), at(x, y + h)], c)
+const ell = (cx: number, cy: number, rx: number, ry: number, c: string, at = same) =>
+  poly(Array.from({ length: 32 }, (_, i) => at(cx + rx * Math.cos(i * Math.PI / 16), cy + ry * Math.sin(i * Math.PI / 16))), c)
+// A line at least a half block thick: the half blocks whose centres lie within it, a staircase on a slant.
+const seg = (x1: number, y1: number, x2: number, y2: number, c: string, w = G): Sh => {
+  const r = Math.max(w, G) / 2, dx = x2 - x1, dy = y2 - y1, L = dx * dx + dy * dy
+  return {
+    c, box: [Math.min(x1, x2) - r, Math.min(y1, y2) - r, Math.max(x1, x2) + r, Math.max(y1, y2) + r],
+    hit: (x, y) => { const t = L ? Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / L)) : 0; return Math.hypot(x - x1 - t * dx, y - y1 - t * dy) <= r + 1e-9 },
+  }
+}
+// A curve through control points (quadratic or cubic), as short lines.
+const curve = (p: P[], c: string, w = G): Sh[] => {
+  const at = (t: number): P => p.length === 3
+    ? [(1 - t) ** 2 * p[0]![0] + 2 * (1 - t) * t * p[1]![0] + t * t * p[2]![0], (1 - t) ** 2 * p[0]![1] + 2 * (1 - t) * t * p[1]![1] + t * t * p[2]![1]]
+    : [(1 - t) ** 3 * p[0]![0] + 3 * (1 - t) ** 2 * t * p[1]![0] + 3 * (1 - t) * t * t * p[2]![0] + t ** 3 * p[3]![0],
+       (1 - t) ** 3 * p[0]![1] + 3 * (1 - t) ** 2 * t * p[1]![1] + 3 * (1 - t) * t * t * p[2]![1] + t ** 3 * p[3]![1]]
+  return Array.from({ length: 24 }, (_, i) => { const a = at(i / 24), b = at((i + 1) / 24); return seg(a[0], a[1], b[0], b[1], c, w) })
+}
+// One half block, centred on the grid cell that holds (x, y).
+const dot = (x: number, y: number, c: string) => box(Math.floor(x / G) * G, Math.floor(y / G) * G, G, G, c)
+const pixels = (shapes: Sh[], attrs = '') => {
+  if (!shapes.length) return ''
+  const i0 = Math.floor(Math.min(...shapes.map(s => s.box[0])) / G), i1 = Math.ceil(Math.max(...shapes.map(s => s.box[2])) / G)
+  const j0 = Math.floor(Math.min(...shapes.map(s => s.box[1])) / G), j1 = Math.ceil(Math.max(...shapes.map(s => s.box[3])) / G)
+  const d = new Map<string, string>()
+  for (let j = j0; j < j1; j++) {
+    let run = '', from = 0
+    const end = (i: number) => { if (run !== '') d.set(run, (d.get(run) ?? '') + `M${from * G} ${j * G}h${(i - from) * G}v${G}h${-(i - from) * G}z`) }
+    for (let i = i0; i <= i1; i++) {
+      const x = (i + .5) * G, y = (j + .5) * G
+      let c = ''
+      if (i < i1) for (const s of shapes) if (x >= s.box[0] && x <= s.box[2] && y >= s.box[1] && y <= s.box[3] && s.hit(x, y)) c = s.c || ' '
+      if (c !== run) { end(i); run = c; from = i }
+    }
+  }
+  return [...d].map(([c, p]) => `<path${attrs} d="${p}"${c.trim() ? ` fill="${c}"` : ''}/>`).join('')
+}
+// A point turned by deg about (ox, oy).
+const turn = (ox: number, oy: number, deg: number): At => (x, y) => {
+  const a = deg * Math.PI / 180
+  return [ox + (x - ox) * Math.cos(a) - (y - oy) * Math.sin(a), oy + (x - ox) * Math.sin(a) + (y - oy) * Math.cos(a)]
+}
+// A laptop on the ground, switched off: a two-tone base; the lid leans far back from the hinge, or lies shut on the base.
+const laptop = (open: boolean) => {
+  const base = [box(2, 7, 5, .5, '#a6a196'), box(2, 7.5, 5, .5, '#6f6b62')]
+  return pixels(open ? [...base, box(2.25, 6.55, 3.8, .9, GREY, turn(2.25, 7, -124))] : [box(2, 6.5, 5, .5, GREY), ...base])
+}
+// An eighth note (a head, a stem, a flag) that drifts up and off to the side and fades, in the muted text colour.
+const note = (x: number, y: number, i: number) =>
+  `<g class="t2 nt nt${i}">${pixels([box(x, y, 1, .5, ''), box(x - .5 + 1, y - .5, .5, .5, ''), box(x, y - .5, .5, .5, ''), box(x + .5, y - 2.5, .5, 2, ''), box(x + 1, y - 2.5, .5, .5, ''), box(x + 1.5, y - 2, .5, .5, '')])}</g>`
+
+// Guitar: a pixel acoustic guitar drawn by hand in half blocks, held level across the belly. The body is a figure eight (a big
+// lower bout, a narrow waist, a smaller upper bout with the sound hole) so it reads as a guitar, not a round banjo. The neck
+// runs straight to a headstock with pegs. The hands are a shade darker than the crab, so on the guitar they read as hands and
+// not as holes: fingers on the neck, and a strumming hand by the sound hole that sweeps across the string. A foot taps.
+const guitar = () => {
+  const RIM = '#5a2f14', TOP = '#efc27a', NECK = '#3b2417', HAND = '#b25d41'
+  const span: P[] = [[3, 6], [1, 8], [0, 9], [0, 9], [0, 9], [1, 8], [2, 7], [2, 7], [1, 8], [1, 8], [1, 8], [1, 8], [2, 7], [3, 6]] // top and bottom row of each body column
+  const cells: [number, number, string][] = []
+  span.forEach(([t, b], c) => { for (let r = t; r <= b; r++) cells.push([c, r, c === 0 || c === span.length - 1 || r === t || r === b ? RIM : TOP]) })
+  for (const r of [3, 4, 5, 6]) cells.push([3, r, NECK]) // bridge
+  for (const r of [3, 4, 5]) cells.push([8, r, '#2a160c'], [9, r, '#2a160c']) // sound hole
+  for (let c = 14; c < 26; c++) cells.push([c, 4, NECK], [c, 5, NECK])
+  for (let c = 4; c < 26; c++) cells.push([c, 4, '#cfc6b4']) // the strings
+  for (let c = 26; c < 29; c++) for (let r = 3; r <= 6; r++) if (c < 28 || (r > 3 && r < 6)) cells.push([c, r, '#5a3320']) // headstock, tapered
+  for (const [c, r] of [[26, 2], [27, 2], [26, 7], [27, 7]]) cells.push([c, r, '#d8d2c4']) // tuning pegs
+  for (const c of [20, 22]) cells.push([c, 3, HAND], [c, 4, HAND]) // fingers on the neck
+  const at = (cs: [number, number, string][]) => pixels(cs.map(([c, r, col]) => box(2.5 + c * G, 3 + r * G, G, G, col)))
+  const still = `${px(LEGS.slice(0, 3))}${px(BODY)}${px(EYES, INK)}${blink(EYES)}${at(cells)}`
+  const hand = (r: number) => at([[10, r, HAND], [11, r, HAND], [10, r + 1, HAND], [11, r + 1, HAND]])
+  const frame = (down: boolean) => hand(down ? 5 : 2) + px([down ? [15, 6, 1, 1] : [15, 6, 1, 2]])
+  return still + flip('gtr', 250, [frame(false), frame(true)]) + note(17, .5, 1) + note(18, -1, 2) + note(19, -2.5, 3)
+}
+
+// Games: headphones, a real controller (d-pad, two sticks, four coloured buttons) held in both hands, and a small screen on
+// the left where two stick figures fight, a punch then a kick, the button that was pressed lighting up.
+const games = () => {
+  const phones = pixels([...curve([[7.25, 2.25], [12, -3], [16.75, 2.25]], GREY), ell(7, 2.5, 1, 1.5, '#4a8fe7'), ell(17, 2.5, 1, 1.5, '#4a8fe7')])
+  const btn: P[] = [[14.25, 4.25], [14.75, 4.75], [14.25, 5.25], [13.75, 4.75]]
+  const btnC = ['#f0a43a', '#e5484d', '#3fb950', '#4a8fe7']
+  const pad = pixels([
+    ell(9, 5.5, 1.1, 1.3, '#2c2b28'), ell(15, 5.5, 1.1, 1.3, '#2c2b28'), box(8.5, 3.5, 7, 2.5, '#3a3935'),
+    box(9, 4.5, 1.5, .5, '#d6d1c6'), box(9.5, 4, .5, 1.5, '#d6d1c6'),
+    box(11, 5, 1, 1, '#14130f'), box(12.5, 5, 1, 1, '#14130f'), dot(11.25, 5.25, '#6f6b62'), dot(12.75, 5.25, '#6f6b62'),
+    ...btn.map(([x, y], i) => dot(x, y, btnC[i]!)),
+  ])
+  const screen = pixels([box(0, 1.5, 6.5, 5, '#55534d'), box(.5, 2, 5.5, 4, '#14130f'), box(.5, 5.5, 5.5, .5, '#2c2b28'), box(2, 6.5, 2.5, .5, '#55534d'), box(1.5, 7, 3.5, .5, '#55534d')])
+  type O = { punch?: boolean; kick?: boolean; hit?: boolean; dir: 1 | -1 }
+  // A pixel stick figure standing on the screen's floor, six half blocks tall, facing dir: a head, arms, a body, two legs.
+  // A punch stretches the front arm out, a kick the front leg; a hit knocks the head back.
+  const fig = (x: number, c: string, o: O) => {
+    const d = o.dir, cells: P[] = [[o.hit ? -d : 0, 0], [-1, 1], [0, 1], [1, 1], [0, 2], [0, 3], [-1, 4], [-1, 5]]
+    if (o.punch) cells.push([2 * d, 1], [3 * d, 1])
+    cells.push(...(o.kick ? [[d, 3], [2 * d, 3], [3 * d, 3]] as P[] : [[1, 4], [1, 5]] as P[]))
+    return pixels(cells.map(([i, j]) => box(x + i * G, 2.5 + j * G, G, G, c)))
+  }
+  const red = '#e5484d', blue = '#4a8fe7'
+  const fights = [
+    fig(2, red, { dir: 1 }) + fig(4.5, blue, { dir: -1 }),
+    fig(2, red, { dir: 1, punch: true }) + fig(4.5, blue, { dir: -1, hit: true }),
+    fig(2, red, { dir: 1 }) + fig(4.5, blue, { dir: -1 }),
+    fig(2, red, { dir: 1, hit: true }) + fig(4.5, blue, { dir: -1, kick: true }),
+  ]
+  const lit = btn.map(([x, y]) => `<g transform="translate(1 0)">${pixels([dot(x, y, '#ffffff')], ' opacity=".85"')}</g>`)
+  const still = `${screen}<g transform="translate(1 0)">${crab({ arms: [[6, 3, 2, 3], [16, 3, 2, 3]], front: phones + pad })}</g>`
+  return still + flip('pad', 300, fights.map((f, i) => f + lit[i]))
+}
+
+// Jump rope: red handles in the hands; the rope swings over the head, past the front, under the feet (the crab in the air),
+// then behind.
+const rope = () => {
+  const ends = pixels([box(4.5, 2.5, 1, 2, '#e5484d'), box(18.5, 2.5, 1, 2, '#e5484d')])
+  const r = (p: P[], c = GREY) => pixels(curve(p, c))
+  const over = r([[5.25, 3.25], [3, -6.4], [21, -6.4], [18.75, 3.25]]), front = r([[5.25, 4.25], [12, 7.25], [18.75, 4.25]])
+  const under = r([[5.25, 4.25], [4.4, 12], [19.6, 12], [18.75, 4.25]]), behind = r([[5.25, 3.25], [12, -.75], [18.75, 3.25]], '#6f6b62')
+  return flip('rope', 200, [crab({ front: over + ends }), crab({ front: front + ends, dy: -1 }), crab({ front: under + ends, dy: -2 }), crab({ back: behind, front: ends, dy: -1 })])
+}
+
+// Juggling: three balls (a highlight top left) loop up from one hand, high over the head to the other, and back low in front.
+const juggle = () => {
+  const N = 12, snap = (v: number) => Math.round(v / G) * G
+  const at = (t: number): P => t < .7
+    ? [6.8 + 10.4 * t / .7, 1.6 - 5.2 * Math.sin(Math.PI * t / .7)]
+    : [17.2 - 10.4 * (t - .7) / .3, 1.6 + 1.8 * Math.sin(Math.PI * (t - .7) / .3)]
+  const ball = (c: string, [x, y]: P) => [box(snap(x) - .5, snap(y) - .5, 1, 1, c), box(snap(x) - .5, snap(y) - .5, .5, .5, '#ffffff')]
+  const balls = ['#e5484d', '#f0a43a', '#4a8fe7']
+  return flip('jug', 130, Array.from({ length: N }, (_, f) => crab({
+    arms: f % 2 ? [[6, 2, 2, 2], [16, 1, 2, 2]] : [[6, 1, 2, 2], [16, 2, 2, 2]],
+    front: pixels(balls.flatMap((c, b) => ball(c, at(((f + b * N / 3) % N) / N)))),
+  })))
+}
+const ACTS: Record<L.Act, () => string> = { guitar, games, rope, juggle }
+
+const mascot = (pose: Pose) => {
+  let art: string
+  if (pose === 'work') {
+    // Crouched at the keys: eyes slide toward the screen, the near arm taps.
+    const eyes: Px = [[9, 2, 1, 2], [12, 2, 1, 2]]
+    art = `${laptop(true)}${px(LEGS)}<g transform="translate(0 1)">${px(BODY)}${px(ARM_R)}${px(eyes, INK)}${blink(eyes)}<g class="tap">${px([[6, 3, 2, 2]])}</g></g>`
+  } else if (pose === 'think') {
+    const eyes: Px = [[9, 2, 1, 2], [12, 2, 1, 2]]
+    art = `${laptop(true)}${px(LEGS)}<g class="bob">${px(BODY)}${px([...ARM_L, ...ARM_R])}${px(eyes, INK)}${blink(eyes)}</g>${[13, 15, 17].map((x, i) => px([[x, -2, 1, 1]], CLAY, ` class="d${i + 1}"`)).join('')}`
+  } else if (pose === 'sleep') {
+    // Eyes shut (a line each); z, z, Z rise up and to the right of the head, one after another.
+    const zs = ([[17, 1.2, 2, 'z'], [18.6, -0.3, 2.6, 'z'], [20.2, -1.6, 3.2, 'Z']] as const)
+      .map(([x, y, s, c], i) => `<text class="t2 z z${i + 1}" x="${x}" y="${y}" font-size="${s}" font-weight="700" ${FONT}>${c}</text>`).join('')
+    art = `${laptop(false)}${crab({ eyes: px([[9, 2, 2, 1], [13, 2, 2, 1]], INK) })}${zs}`
+  } else if (pose === 'idle') {
+    // The eyes look left, then right, then blink.
+    const lid = (row: number, cls: string) => px([[10, row, 1, 1], [13, row, 1, 1]], CLAY, ` opacity="0" class="${cls}"`)
+    art = `${laptop(false)}${crab({ eyes: `<g class="look">${px(EYES, INK)}${lid(1, 'lt')}${lid(2, 'lb')}</g>` })}`
+  } else art = ACTS[pose]()
+  return `<g transform="translate(0 ${TOP})">${art}</g>`
+}
+// The canvas placed with its top-left corner at (x, y), each block u pixels.
+const robot = (x: number, y: number, pose: Pose, u: number) =>
+  `<g transform="translate(${x} ${y}) scale(${u})" shape-rendering="crispEdges">${mascot(pose)}</g>`
 
 const lockIcon = (x: number, y: number) => `<g transform="translate(${x} ${y})" fill="none" stroke="#d97757" stroke-width="1.6" stroke-linecap="round">
 <rect x="0.8" y="5" width="9.4" height="7.4" rx="2" fill="#d97757" stroke="none"/><path d="M2.8 5V3.4a2.7 2.7 0 0 1 5.4 0V5"/></g>`
@@ -82,7 +274,7 @@ export const bannerSvg = (chip: Chip, session: Meter, week: Meter, tokens: strin
   const extra = chip.extra ? `<rect x="${96 + titleW + 10}" y="19" width="76" height="18" rx="9" fill="#d97757" opacity=".14"/>
 <text x="${96 + titleW + 48}" y="31.5" text-anchor="middle" font-size="11" font-weight="600" fill="#c2643f" ${FONT}>Extra effort</text>` : ''
   return [
-    card(CHIP_W, `${robot(12, 24, pose)}
+    card(CHIP_W, `${robot(12, 24 - TOP * 4, pose, 4)}
 <text class="t1" x="96" y="32" font-size="15" font-weight="600" letter-spacing="-0.15" ${FONT}>${esc(clip(chip.title, 20))}</text>${extra}
 ${sub}`),
     card(W - CHIP_W, `<g transform="translate(${-CHIP_W} 0)">${bar(24, session)}
@@ -95,12 +287,13 @@ ${bar(42, week)}
 // the crab with the model, the 5-hour and week meters, lifetime tokens, with thin dividers between.
 const mini = (w: number, body: string, h = 24) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${STYLE}${body}</svg>`
 
-// The original crab on 3.2px blocks (4 screen pixels at 125% Windows scaling), with 8px above it for the
-// thinking dots and the bob. The other pieces are 24 tall and the row centres them against it.
+// The same canvas as the full card on 3.2px blocks (4 screen pixels at 125% Windows scaling), the model beside it.
+// The other pieces are 24 tall and the row centres them against it.
+const MINI_U = 3.2
 export const miniCrab = (title: string, pose: Pose = 'idle') => {
-  const t = clip(title, 24)
-  return mini(Math.round(80 + t.length * 7.5), `<g transform="translate(0 8)">${robot(0, 0, pose, 3.2, true)}</g>
-<text class="t1" x="68" y="22" font-size="13" font-weight="600" ${FONT}>${esc(t)}</text>`, 33.6)
+  const t = clip(title, 24), x = CANVAS_W * MINI_U + 4
+  return mini(Math.round(x + 12 + t.length * 7.5), `${robot(0, 0, pose, MINI_U)}
+<text class="t1" x="${x}" y="${+(TOP * MINI_U + 14).toFixed(1)}" font-size="13" font-weight="600" ${FONT}>${esc(t)}</text>`, +(CANVAS_H * MINI_U).toFixed(1))
 }
 
 export const miniMeter = (m: Meter) => {

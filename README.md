@@ -5,7 +5,7 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue" alt="License: MIT"/></a>
   <img src="https://img.shields.io/badge/Claude%20Code-plugin-d97757" alt="Claude Code plugin"/>
-  <img src="https://img.shields.io/badge/version-0.24.0-informational" alt="Version 0.24.0"/>
+  <img src="https://img.shields.io/badge/version-0.24.2-informational" alt="Version 0.24.2"/>
   <img src="https://img.shields.io/badge/tests-103%20passing-brightgreen" alt="103 tests passing"/>
 </p>
 
@@ -134,7 +134,7 @@ If Claude gets stuck mid-reply in a long chat, switching models right then would
 
 Every message re-sends the whole chat. A big chat therefore costs more on every message, and answers get vaguer as it grows. Autopilot handles this two ways, depending on whether you are still on the same task:
 
-- **Same task, very long chat** (over about 125k tokens in all). Autopilot runs Claude Code's own `/compact`, told to keep your exact requests and preferences, decisions, files, open errors and what is half-done. You stay in the same chat: the older part becomes a summary and the latest messages stay as they are, so Claude carries on without you re-explaining anything. This runs when Claude finishes a turn, while the chat is still cheap to summarize, so it also covers messages with files or images. If that did not run, it happens on your next message instead, which is then sent on the shorter chat.
+- **Same task, very long chat** (the chat itself, above what every new chat starts with, passes about 100k tokens). Autopilot runs Claude Code's own `/compact`, told to keep your exact requests and preferences, decisions, files, open errors and what is half-done. You stay in the same chat: the older part becomes a summary and the latest messages stay as they are, so Claude carries on without you re-explaining anything. This runs when Claude finishes a turn, while the chat is still cheap to summarize, so it also covers messages with files or images. If that did not run, it happens on your next message instead, which is then sent on the shorter chat.
 - **A new, unrelated task** (chat over about 60k tokens, and the check judges your message unrelated). The old details would only add cost, so Autopilot runs `/compact` with a short summary. You stay in the same chat, your old messages stay, and your message is then sent.
 
 Both sizes can be changed in ⚙ Settings (Sooner, Normal, Later or Never). They count only the conversation, not the setup each chat starts with: the smallest first reply Autopilot has seen.

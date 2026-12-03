@@ -2,6 +2,37 @@
 
 Each version's changes, newest first. Autopilot shows the lines under every version newer than yours when it tells you an update is out ("What's new"). Every version is also a [release](https://github.com/ImLiquify/claude-autopilot/releases) with one-click installers, so you can go back to any of them.
 
+## 0.25.8 (2026-12-04)
+- The guitar is held level, so its body is no longer cut into steps, and the hands are a shade darker than the crab, so they no longer look like holes in the guitar.
+
+## 0.25.7 (2026-12-04)
+- The whole guitar shows: the hand on the neck sits behind it with two fingers on the string, and the strumming hand stays on the body, so neither hides part of the guitar.
+
+## 0.25.6 (2026-12-04)
+- The guitar is a hand-drawn pixel guitar now: a figure-eight body with a waist, the sound hole, a long neck rising to a headstock with pegs. It no longer looks like a banjo.
+
+## 0.25.5 (2026-12-03)
+- Everything around the crab is boxy again to match it, drawn in half blocks: the laptop, a real guitar, a real controller with headphones, a little screen with two pixel fighters, the rope, the balls and the music notes.
+
+## 0.25.4 (2026-12-03)
+- The open laptop leans far back again, and its screen stays off.
+
+## 0.25.3 (2026-12-03)
+- Everything around the crab is now smooth, detailed art instead of blocks: the laptop, the jump rope with red handles, shiny juggling balls, the thinking dots, and real music notes that drift up and off to the side like the sleeping Zs.
+
+## 0.25.2 (2026-12-03)
+- The crab comes alive between turns. Idle, its eyes look left, then right, then it blinks. After about 30 seconds it starts playing: a real acoustic guitar, video games with headphones (a real controller, and a little screen with two stick figures fighting), jump rope or juggling, picked at random and never the same one twice in a row. After 15 minutes idle it falls asleep, eyes shut, with Zs floating up.
+- One drawing at two sizes: the full card and the minimized strip now show the exact same crab and animation, only scaled, so it looks right either way.
+- While working, the crab types with one hand and keeps the other out, so both arms always show.
+
+## 0.24.2 (2026-12-02)
+- Each app keeps its own start size. A chat in the terminal starts near 20k and one in the desktop app near 75k; the mod kept only the smallest ever seen, so one terminal chat made desktop chats count as long too early and shorten when it did not pay.
+- The check can no longer pick Extra high by itself, even if it answers that way. Only `!extra` runs at Extra high.
+- A bare "yes", "ok" or "go ahead" keeps the last pick without asking the check again, so the reply starts about a second sooner.
+
+## 0.24.1 (2026-12-02)
+- Long chats are shortened later again, which uses less and waits less. In the desktop app every chat starts at about 70-80k tokens (the app's own tools), and a shortened chat can never go below that plus its summary. Shortening at 125k saved only ~25k a step but re-wrote the whole chat, cost a summary and held your message for 25-40 seconds. It now runs once the chat itself passes about 100k.
+
 ## 0.24.0 (2026-12-02)
 - Far less High effort. A correction on Opus ("make it bigger", "the colour is still wrong", "revert that") no longer jumps to High: the check decides, and keeps look-and-feel fixes at Medium. Only a bug an earlier fix did not solve, or Claude stuck in a loop, goes to High. In the author's own chats High effort was 43% of all spend, almost all from such corrections.
 - Quick questions and mechanical changes (a typo, a rename, run a command) now run at Low effort instead of being raised to Medium.
