@@ -314,6 +314,8 @@ test('trimOutput on Windows and colored output: CRLF lines keep their text, colo
   expect(L.trimOutput(color).text).toBe('ok test passed\n… (the line above repeated 149 more times)')
   const twice = ['y'.repeat(2100), 'same', 'same', 'end'].join('\n')
   expect(L.trimOutput(twice).text).toBe(twice) // only runs of three or more collapse
+  const tiny = ['y'.repeat(2100), 'a', 'a', 'a', 'end'].join('\n')
+  expect(L.trimOutput(tiny)).toEqual({ text: tiny, cut: 0 }) // a note longer than the lines it replaces is never written
   expect(L.trimOutput('')).toEqual({ text: '', cut: 0 })
   const warn = Array(100).fill('npm WARN deprecated left-pad@1.0.0').join('\n')
   expect(L.trimOutput(warn).text).toBe(warn) // warnings are never collapsed

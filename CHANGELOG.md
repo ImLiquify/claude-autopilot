@@ -2,6 +2,14 @@
 
 Each version's changes, newest first. Autopilot shows the lines under every version newer than yours when it tells you an update is out ("What's new"). Every version is also a [release](https://github.com/ImLiquify/claude-autopilot/releases) with one-click installers, so you can go back to any of them.
 
+## 0.27.2 (2026-12-07)
+- Shortening happens once per need: compact OR clear, never both. When a turn ended in a long chat while your next message was waiting to be shortened, both could run back to back. Now the second one sees the chat was already shortened and stands down. A /compact you type yourself counts too.
+- With Compact + Clear, a new task in a chat that is already past the "long" size is cleared, like any other new task, instead of compacted. Compact only still only compacts.
+- A cleared chat starts clean: the old chat's "Keep going" choice and a pending step-up no longer carry over into it.
+- A message starting with "/" (like "/usr/bin is missing…") is never held back for shortening, so it can't be lost. If the app ever refuses one of Autopilot's re-sends, your text goes back in the message box.
+- Update no longer says "installed" when the old version stayed in place; the notice stays, and its message tells you the install file to use. The README now explains how to update an older copy (including one installed from an .md file) without losing your settings.
+- Fixes found by about 40,000 random tests: trimming repeated lines could make output longer, /clean restore crashed on a damaged undo file, Clean and the lifetime count could fail on broken settings or log files, /why could split one entry across lines, and the usage bar could come out blank on a bad reading.
+
 ## 0.27.1 (2026-12-07)
 - Clean up works with very long chats: a chat log over 512 MB stopped the scan with "Cannot create a string longer than…". Logs are now read in pieces, so any size works, and a full scan takes a few seconds.
 - The lifetime token count on the bar works again with very long chats too, and on a new install that has no usage history yet.

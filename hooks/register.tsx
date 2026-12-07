@@ -107,8 +107,20 @@ let play: { n: number; act: L.Act } | undefined // the activity picked for this 
 let lastAct: L.Act | undefined // the one before, so the next pick is a different one
 let compacted = false // /compact ran since the last typed message: the cache is being rebuilt, so the model is free
 let shrunkFrom: number | undefined // the chat's size when the last end-of-turn shorten ran, until the next turn checks it helped
+// One shortening at a time, and only one per need: each compaction or clear counts here, and a planned one that finds the count moved
+// (the end of a turn compacted while a typed message waited, or the other way round) does not run again.
+let shrinks = 0
+let shortenQueue: Promise<unknown> = Promise.resolve()
+const oneAtATime = <T,>(f: () => Promise<T>): Promise<T> => { const r = shortenQueue.then(f, f); shortenQueue = r.catch(() => undefined); return r }
 
 const log = ($: $T, text: string) => $.ui.log(`autopilot: ${text}`, { to: 'debug' })
+// Sends a message as the user. If the app refuses it, the text goes back in the box, so nothing typed is lost.
+const send = async ($: $T, text: string) => {
+  try { await $.prompt.submit({ text, asUser: true }) } catch (err) {
+    log($, `send refused: ${String((err as Error)?.message ?? err)}`)
+    await $.prompt.fill({ text }).catch(() => undefined)
+  }
+}
 
 // Flight recorder: the last 40 prompts and steps of every chat (how each arrived, what the router did), in
 // ~/.claude/autopilot/trace.json. shortcut: two chats writing at the same instant can drop one entry; fine for a debug log.
@@ -270,33 +282,41 @@ const shorten = async ($: $T, text: string, why: string, up = false, focus = COM
     await update($, view, v => ({ ...v, offer: { text, why, up, focus } }))
     return { drop: `💬 Autopilot suggests shortening this chat: ${why}. Choose Shorten or Keep going in the card below.` }
   }
-  $.clock.after(300, () => void finishShorten($, text, focus)) // the engine refuses a compaction from inside the prompt hook
+  const gen = shrinks
+  $.clock.after(300, () => void finishShorten($, text, focus, gen)) // the engine refuses a compaction from inside the prompt hook
   if (focus === NEW_TASK_FOCUS && (await sizeOf($, choice('shortenHow'))) === 1)
     return { drop: `🧹 Starting fresh: ${why}. Autopilot is writing a full handoff note, then clears this chat and sends your message in the fresh one.` }
   return { drop: `🗜️ Shortening this chat: ${why}. Claude Code is summarizing it in place (like /compact), then your message continues here.` }
 }
 
-const finishShorten = async ($: $T, text: string, focus = COMPACT_FOCUS) => {
-  if (focus === NEW_TASK_FOCUS && (await sizeOf($, choice('shortenHow'))) === 1 && (await clearFresh($, text))) return
-  try {
+// Exactly one of the two: a new task with Compact + Clear is cleared (compacted only if the clear is refused), anything else compacted.
+// gen: the count when the message was held; if the chat was shortened since, it is not shortened again and the message just goes on.
+const finishShorten = async ($: $T, text: string, focus = COMPACT_FOCUS, gen?: number) => {
+  const ok = await oneAtATime(async () => {
+    if (gen !== undefined && gen !== shrinks) return true
+    if (focus === NEW_TASK_FOCUS && (await sizeOf($, choice('shortenHow'))) === 1 && (await clearFresh($))) return (shrinks++, true)
     try {
-      const r = await $.session.compact({ instructions: focus })
-      if (r.skip !== undefined) throw new Error(r.skip)
-    } catch (first) {
-      log($, `compact refused, trying /compact: ${String((first as Error)?.message ?? first)}`)
-      await $.command.run({ command: 'compact', args: focus })
+      try {
+        const r = await $.session.compact({ instructions: focus })
+        if (r.skip !== undefined) throw new Error(r.skip)
+      } catch (first) {
+        log($, `compact refused, trying /compact: ${String((first as Error)?.message ?? first)}`)
+        await $.command.run({ command: 'compact', args: focus })
+      }
+    } catch (err) {
+      const why = String((err as Error)?.message ?? err).slice(0, 120)
+      log($, `compact refused: ${why}`)
+      trace($, { event: 'compact-refused', why })
+      $.ui.toast(`Autopilot could not shorten this chat by itself (${why}). Your message is back in the box: type /compact first to save tokens, or just send it.`)
+      return false
     }
-  } catch (err) {
-    const why = String((err as Error)?.message ?? err).slice(0, 120)
-    log($, `compact refused: ${why}`)
-    trace($, { event: 'compact-refused', why })
-    $.ui.toast(`Autopilot could not shorten this chat by itself (${why}). Your message is back in the box: type /compact first to save tokens, or just send it.`)
-    await $.prompt.fill({ text })
-    return
-  }
+    shrinks++
+    return true
+  })
+  if (!ok) return void (await $.prompt.fill({ text }))
   compacted = false // the route is already set for the re-sent message; the next typed one locks as usual
   await update($, view, v => ({ ...v, lock: undefined })) // the chat is small now: the route's model applies
-  await $.prompt.submit({ text, asUser: true })
+  await send($, text)
 }
 
 // ---------- Compact + Clear: a new task starts in a cleared chat from a handoff note built in three layers, so nothing is lost:
@@ -346,7 +366,7 @@ const handoffNote = async ($: $T): Promise<{ topic: string; body: string } | und
 }
 
 // Runs from a timer, outside the prompt hook (the engine refuses /clear inside it). False: nothing changed, so the caller compacts instead.
-const clearFresh = async ($: $T, text: string) => {
+const clearFresh = async ($: $T) => {
   let note: { topic: string; body: string } | undefined
   try { note = await handoffNote($) } catch (err) { log($, `handoff note failed: ${String((err as Error)?.message ?? err)}`) }
   if (!note) return false
@@ -365,23 +385,30 @@ const clearFresh = async ($: $T, text: string) => {
   await update($, view, () => ({ ...keep, lock: undefined, offer: undefined }))
   recent = []
   editedFiles.clear()
+  // The old chat's "Keep going", end-of-turn check and step-up belong to it, not to the fresh one.
+  keptAt = shrunkFrom = upNext = undefined
   await $.session.append({ message: { type: 'user', content: [{ type: 'text', text: `Handoff note from the previous chat ("${note.topic}"), carried over by Autopilot. Also saved at ${saved}.\n\n${note.body}` }] } })
   trace($, { event: 'clear', reason: note.topic })
-  await $.prompt.submit({ text, asUser: true })
   return true
 }
 
 // End of a turn in a long chat: the same compaction, with no message to re-send. If it is refused the typed-message path still shortens later.
-const endShorten = async ($: $T, chat: number) => {
-  if (busy) return // a new turn started first
+// gen: the count when the turn ended; a typed message's compaction or clear that got there first is enough.
+const endShorten = async ($: $T, chat: number, gen?: number) => {
   const k = Math.round(chat / 1000)
-  try {
-    const r = await $.session.compact({ instructions: COMPACT_FOCUS })
-    if (r.skip !== undefined) throw new Error(r.skip)
-  } catch (err) {
-    log($, `end-of-turn compact refused: ${String((err as Error)?.message ?? err)}`)
-    return
-  }
+  const ok = await oneAtATime(async () => {
+    if (busy || (gen !== undefined && gen !== shrinks)) return false // a new turn started first, or the chat was already shortened
+    try {
+      const r = await $.session.compact({ instructions: COMPACT_FOCUS })
+      if (r.skip !== undefined) throw new Error(r.skip)
+    } catch (err) {
+      log($, `end-of-turn compact refused: ${String((err as Error)?.message ?? err)}`)
+      return false
+    }
+    shrinks++
+    return true
+  })
+  if (!ok) return
   shrunkFrom = chat
   compacted = true // our own call does not reach our session.compact hook: the model is free for the next typed message
   await update($, view, v => ({ ...v, lock: undefined }))
@@ -475,11 +502,13 @@ const runUpdate = async ($: $T) => {
     const m = await $.process.run(pinned ? ['claude', 'plugin', 'marketplace', 'add', L.AP_REPO] : ['claude', 'plugin', 'marketplace', 'update', 'autopilot'], { timeoutMs: 120_000 })
     const u = m.exitCode === 0 ? await $.process.run(['claude', 'plugin', 'update', 'autopilot@autopilot'], { timeoutMs: 120_000 }) : m
     if (u.exitCode !== 0) throw new Error((u.stderr || u.stdout).slice(0, 200))
+    // A copy pinned somewhere Update can't change reports success while staying put: that is no update.
+    if (/already at the latest/i.test(`${u.stdout}${u.stderr}`)) throw new Error('still on the old version')
     await update($, view, x => ({ ...x, update: undefined }))
     $.ui.toast(`Autopilot ${version} is installed. Restart Claude to start using it.`)
   } catch (err) {
     log($, `update failed: ${String((err as Error)?.message ?? err)}`)
-    $.ui.toast('Autopilot could not update itself. Run this in a terminal, then restart Claude: claude plugin update autopilot@autopilot')
+    $.ui.toast(`Autopilot could not update itself. Get INSTALL-WITH-CLAUDE.md from github.com/${L.AP_REPO} (the install folder), drop it into a chat and say "install this", then restart Claude. Your settings are kept.`)
   } finally {
     await update($, view, x => ({ ...x, updating: false }))
   }
@@ -609,7 +638,7 @@ const cleanOff = async ($: $T, ids: string[]) => {
 const cleanWithClaude = async ($: $T, notes: string[]) => {
   await setClean($, () => undefined)
   const text = `Autopilot's token check suggested these changes. Go through them with me one at a time: for each, show what you would change and about how many tokens it saves, then wait for my yes before changing anything. Back up a file before you edit it, and keep anything I rely on.\n\n${notes.map(n => `- ${n}`).join('\n')}`
-  $.clock.after(50, () => void $.prompt.submit({ text, asUser: true }))
+  $.clock.after(50, () => void send($, text))
 }
 const cleanDelete = async ($: $T, ids: string[]) => {
   await setClean($, c => c && { ...c, phase: 'working' })
@@ -725,7 +754,7 @@ export const register: Register = on => {
   on('command.run', { command: 'delegate' }, async ($, e) => {
     const job = e.args.trim()
     if (!job) return { text: 'Give the helper a job: /delegate rename every .jpeg in this folder to .jpg and update the links' }
-    $.clock.after(300, () => void $.prompt.submit({ text: `${job}\n\n${L.handNote('worker')}`, asUser: true }))
+    $.clock.after(300, () => void send($, `${job}\n\n${L.handNote('worker')}`))
     return { text: `Handing off: ${job}` }
   })
 
@@ -733,7 +762,7 @@ export const register: Register = on => {
     const goal = e.args.trim()
     if (!goal) return { text: 'Give the team a goal: /team add a CSV export to the reports page' }
     // A timer runs outside this command hook, as for /compact in finishShorten.
-    $.clock.after(300, () => void $.prompt.submit({ text: teamPrompt(goal), asUser: true }))
+    $.clock.after(300, () => void send($, teamPrompt(goal)))
     return { text: `Coding team started on: ${goal}` }
   })
 
@@ -778,7 +807,8 @@ export const register: Register = on => {
       const current = v.route
       // Never mid-task, never on a prompt with images or files attached or named (a mod's re-send does not expand them): it waits for the next one.
       // A new task needs Haiku's NEW, so a correction like "you did not change it" stays.
-      const blocked = busy || !!e.attachments?.length || L.mentionsFile(body)
+      // A message starting with "/" cannot be re-sent by a mod (the app would run it as a command), so it is never held either.
+      const blocked = busy || !!e.attachments?.length || L.mentionsFile(body) || /^\s*\//.test(body) || p.text.startsWith('/')
       // noAsk: "Keep going" was picked, so nothing is offered until the chat grows 50k more. A size of 0 is Settings "Never".
       const noAsk = L.keepGoingHolds(chat, keptAt)
       const canFresh = !blocked && !noAsk && freshAt > 0 && chat > freshAt
@@ -805,10 +835,20 @@ export const register: Register = on => {
         // Only a turn that got stuck (the same error twice) steps up. "That's not what I meant" is the user explaining, not Claude failing:
         // the check rates the corrected request like any other.
         const esc = up ?? null
+        if (recent.length === 0) {
+          const past = await $.session.messages()
+          recent = Array.isArray(past) ? past.map(m => ({ ...m, text: L.splitNotes(m.text).body })).filter(m => m.role === 'user' && m.text.trim() && !MACHINE.test(m.text)).slice(-3).map(m => m.text) : []
+        }
         if (runaway) {
           // The compaction frees the model, so a real request gets Haiku's pick; "yes" keeps the route, with no Haiku call.
-          const a = esc || L.isFollowUp(p.text) ? undefined : await classify($, p.text).catch(() => undefined)
-          const forced = await shorten($, p.text, `this chat passed ${longAt / 1000}k tokens (~${Math.round(chat / 1000)}k re-read per message)`)
+          // One shortening, never two: a new task is shortened the new-task way (with Compact + Clear, cleared), anything else compacted.
+          const isNewAsk = canFresh && recent.length > 0 && !L.isFollowUp(p.text)
+          const a = esc || L.isFollowUp(p.text) ? undefined : await classify($, p.text, isNewAsk).catch(() => undefined)
+          const fresh = !!(isNewAsk && a?.isNew)
+          if (!L.isFollowUp(p.text)) recent = [...recent, p.text].slice(-3)
+          const forced = fresh
+            ? await shorten($, p.text, `new task in a long chat (~${Math.round(chat / 1000)}k tokens re-read per message)`, false, NEW_TASK_FOCUS)
+            : await shorten($, p.text, `this chat passed ${longAt / 1000}k tokens (~${Math.round(chat / 1000)}k re-read per message)`)
           await setRoute($, esc ?? a?.route ?? current) // no pick at all: the person's own model and effort
           trace($, { event: 'shorten', reason: forced.drop.slice(0, 120) })
           return forced
@@ -818,10 +858,6 @@ export const register: Register = on => {
           if (moved) return moved
           if (moved === undefined) await tryEscalate($, esc, current, lock)
         } else {
-          if (recent.length === 0) {
-            const past = await $.session.messages()
-            recent = Array.isArray(past) ? past.map(m => ({ ...m, text: L.splitNotes(m.text).body })).filter(m => m.role === 'user' && m.text.trim() && !MACHINE.test(m.text)).slice(-3).map(m => m.text) : []
-          }
           // Never mid-task: a message sent while a turn runs is part of that task, so no shortening then.
           const askNew = recent.length > 0 && !L.isFollowUp(p.text)
           const movable = canFresh && askNew
@@ -980,7 +1016,7 @@ export const register: Register = on => {
         if (shrunkFrom !== undefined) { if (chat >= shrunkFrom * 0.8) keptAt = chat; shrunkFrom = undefined }
         const longAt = await sizeOf($, choice('longAt'))
         if (!off && v.mode === 'auto' && !e.isAborted && longAt > 0 && L.longSize(u.context.tokens ?? 0, baseCtx) >= longAt && !L.keepGoingHolds(chat, keptAt) && !(await isOn($, 'ask', false)))
-          $.clock.after(1000, () => void endShorten($, chat)) // the engine refuses a compaction while the turn is still closing
+          { const gen = shrinks; $.clock.after(1000, () => void endShorten($, chat, gen)) } // the engine refuses a compaction while the turn is still closing
       }
     } catch { /* bookkeeping only */ }
     return done
@@ -989,7 +1025,7 @@ export const register: Register = on => {
   // Any /compact, typed or automatic, frees the model for the next typed message.
   on('session.compact', async ($, e, next) => {
     const done = await next(e)
-    if (e.agentId === undefined) compacted = true
+    if (e.agentId === undefined) { compacted = true; shrinks++ }
     return done
   })
 
@@ -1188,7 +1224,7 @@ export const register: Register = on => {
         route: !fresh && !offer.up && stay && x.route ? { ...x.route, family: stay, reason: `${x.route.reason} · kept here` } : x.route }))
       if (fresh) { $.clock.after(50, () => void finishShorten($, offer.text, offer.focus)); return }
       keptAt = Math.max(0, (v.ctx ?? 0) - baseCtx)
-      $.clock.after(50, () => void $.prompt.submit({ text: offer.text, asUser: true }))
+      $.clock.after(50, () => void send($, offer.text))
     }
     const offerCard = offer && (
       <Box key="offer" flexDirection="column" borderStyle="round" borderDimColor paddingX="md" paddingY="sm" rowGap="sm">

@@ -5,7 +5,7 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue" alt="License: MIT"/></a>
   <img src="https://img.shields.io/badge/Claude%20Code-plugin-d97757" alt="Claude Code plugin"/>
-  <img src="https://img.shields.io/badge/version-0.27.1-informational" alt="Version 0.27.1"/>
+  <img src="https://img.shields.io/badge/version-0.27.2-informational" alt="Version 0.27.2"/>
   <img src="https://img.shields.io/badge/tests-103%20passing-brightgreen" alt="103 tests passing"/>
 </p>
 
@@ -53,6 +53,24 @@ claude plugin install autopilot@autopilot
 ```
 
 Open a new chat. The bar appears above the prompt and routing is on. There is nothing to configure.
+
+### Already have Autopilot? Update it, don't reinstall
+
+Running the install commands again does **not** update an older copy: Claude Code says it is already installed and leaves the old version. This includes copies installed from an `.md` file. Use one of these instead, then restart Claude:
+
+- **In the app:** press **Update** on the *Autopilot … is out* notice above the bar.
+- **Any version, any install method (also a copy an installer pinned to one version):** download [`install/INSTALL-WITH-CLAUDE.md`](install/INSTALL-WITH-CLAUDE.md), drop it into a Claude Code chat and say **"install this"**.
+- **From a terminal**, if you installed with the commands above:
+
+```bash
+claude plugin marketplace update autopilot
+```
+
+```bash
+claude plugin update autopilot@autopilot
+```
+
+Your settings are kept: they live in Claude Code's own plugin storage, which an update does not touch. Do not uninstall Autopilot or remove its marketplace to "start clean": Claude Code may delete a plugin's saved settings when you do.
 
 ### Install from a file, or go back to an older version
 
@@ -199,7 +217,7 @@ The **▸ Settings** row under the bar (or its ⚙) opens the **Settings** card.
 | Shorten a chat when it gets long | Sooner (70k) · **Normal (100k)** · Later (150k) · Never | Claude re-reads the whole chat for every message, so long chats cost more each time |
 | Shorten the chat when I switch to a different task | Sooner (40k) · **Normal (60k)** · Later (100k) · Never | Only for a new, unrelated task. Runs `/compact` with a short summary |
 | Stop switching models once a chat is | **Short (30k)** · Medium (60k) · Long (100k) | Switching models in a long chat costs about as much as 30 normal messages. Effort can still change, and the model can again after `/compact` or an hour away |
-| How to shorten a chat | **Compact only** · Compact + Clear | Compact + Clear: a long chat on the same task is still compacted, but a switch to a new task clears the chat and starts fresh from a full handoff note: a checklist the chat's own model fills in (goal, your requests and preferences, decisions, files changed, how to run and test, what failed, the next step), plus every message you typed, word for word, every file Claude edited, and how to reopen the old chat. Notes are saved in `~/.claude/autopilot/handoffs/`. If the app refuses the clear, the chat is compacted instead |
+| How to shorten a chat | **Compact only** · Compact + Clear | Compact + Clear: a long chat on the same task is still compacted, but a switch to a new task clears the chat and starts fresh from a full handoff note: a checklist the chat's own model fills in (goal, your requests and preferences, decisions, files changed, how to run and test, what failed, the next step), plus every message you typed, word for word, every file Claude edited, and how to reopen the old chat. Notes are also saved in Autopilot's `handoffs/` folder (see [Files it writes](#what-autopilot-does-on-your-computer)). If the app refuses the clear, the chat is compacted instead |
 
 **Check what uses tokens** (the *Clean* button in ⚙ Settings, or type `/clean`) is a full check of everything that adds tokens to your chats. It makes no model calls except one small Haiku read of your CLAUDE.md:
 
@@ -315,7 +333,7 @@ It also changes which model and effort your own messages run on. That is the poi
 |---|---|
 | `usage.json` | The latest usage reading, shared between your open chats |
 | `trace.json` | The last 40 routing decisions, with the first 60 characters of each prompt, for debugging (turn off in ⚙) |
-| `handoffs/` | Notes from older versions; nothing new is written here |
+| `handoffs/` | With Compact + Clear, a copy of each handoff note a cleared chat started from |
 | `skills-off/`, `clean-off.json`, `settings-before-clean-*.json` | Skills you turned off with Clean, the list `/clean restore` undoes, and a copy of `settings.json` from before each turn-off |
 
 Your settings and the per-message cost figures are kept in Claude Code's own plugin storage. Graphify adds `graphify-out/` to each project, as described above. In a git project, Autopilot also adds `graphify-out/` to `.git/info/exclude`, git's private ignore list, so the map never ends up in your commits and nothing shared (like `.gitignore`) is changed.

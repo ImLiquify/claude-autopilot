@@ -192,7 +192,7 @@ export const resetsIn = (iso: string | undefined, now: number) => {
 }
 
 export const bar = (pct: number, width = 10) => {
-  const full = Math.round((Math.max(0, Math.min(100, pct)) / 100) * width)
+  const full = Math.round((Math.max(0, Math.min(100, Number.isFinite(pct) ? pct : 0)) / 100) * width)
   return '▓'.repeat(full) + '░'.repeat(width - full)
 }
 
@@ -298,7 +298,7 @@ export const whyText = (rows: readonly TraceRow[], chat: string) => {
     if (r.chat !== chat) continue
     if (r.event === 'prompt' && r.routed) said = (r.text ?? '').replace(/\s+/g, ' ').trim()
     if (r.event === 'routed') out.push(`"${said}" → ${r.route ? `${modelName(r.route.family)} · ${r.route.effort} (${r.route.reason})` : 'your own model and effort'}`)
-    if (r.event === 'shorten') out.push(`Shortened the chat: ${(r.reason ?? '').replace(/^\W+/, '')}`)
+    if (r.event === 'shorten') out.push(`Shortened the chat: ${(r.reason ?? '').replace(/\s+/g, ' ').replace(/^\W+/, '').trim()}`)
   }
   return out.length ? out.slice(-6).join('\n') : 'No model picks logged for this chat yet. Send a message first.'
 }
@@ -404,13 +404,16 @@ export const trimOutput = (text: string): { text: string; cut: number } => {
     let j = i + 1
     while (j < lines.length && lines[j] === lines[i]) j++
     const n = j - i
-    if (n >= 3 && !ALARM.test(lines[i]!)) {
+    const note = lines[i]!.trim() ? `… (the line above repeated ${n - 1} more times)` : ''
+    // A run is folded only when its note is shorter than the lines it stands for: three short lines would grow.
+    if (n >= 3 && !ALARM.test(lines[i]!) && (n - 1) * (lines[i]!.length + 1) > note.length + 1) {
       out.push(lines[i]!)
-      if (lines[i]!.trim()) out.push(`… (the line above repeated ${n - 1} more times)`)
+      if (note) out.push(note)
       cut += n - 1
     } else out.push(...lines.slice(i, j))
     i = j
   }
   const joined = out.join('\n')
-  return { text: joined, cut: joined.length < text.length ? cut : 0 }
+  // Never hand back something longer than what came in.
+  return joined.length < text.length ? { text: joined, cut } : { text, cut: 0 }
 }

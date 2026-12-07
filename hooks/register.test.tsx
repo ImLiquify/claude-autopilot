@@ -8,7 +8,7 @@ const U = { input_tokens: 300, output_tokens: 2, cache_read_input_tokens: 0, cac
 const BAND = { component: 'AbovePrompt', props: { hasSurvey: false, isWorking: false, maxRows: 12, bodyColumns: 120, scroll: { offset: 0, bodyRows: 12 }, view: {} } as never } as const
 const USAGE = (five: number) => `{"five_hour":{"utilization":${five},"resets_at":"2026-10-19T04:30:00+00:00"},"seven_day":{"utilization":74,"resets_at":"2026-10-22T06:00:00+00:00"}}`
 
-type World = { turns?: number; seen?: { model: string; effort?: unknown }; tool: { result: string; text: string; isError: boolean }; ctx: number; answer: string; five: number; fetches: number; classified: number; down?: boolean; history: string[]; writes: string[]; commands: string[]; appended: string[]; submitted: string[]; graphRuns: string[]; cleanRuns: string[]; cleanOut: Record<string, unknown>; agents: string[]; hasGraph?: boolean; isRepo?: boolean; remote?: string; changelog?: string; handoffModel?: string; compactFocus?: string; noClear?: boolean; cleanFail?: string; life?: string; store?: Record<string, unknown>; files: Record<string, string>; clock?: ReturnType<typeof mock.clock> }
+type World = { turns?: number; seen?: { model: string; effort?: unknown }; tool: { result: string; text: string; isError: boolean }; ctx: number; answer: string; five: number; fetches: number; classified: number; down?: boolean; history: string[]; writes: string[]; commands: string[]; appended: string[]; submitted: string[]; graphRuns: string[]; cleanRuns: string[]; cleanOut: Record<string, unknown>; agents: string[]; hasGraph?: boolean; isRepo?: boolean; remote?: string; changelog?: string; handoffModel?: string; compactFocus?: string; noClear?: boolean; cleanFail?: string; life?: string; updateOut?: string; store?: Record<string, unknown>; files: Record<string, string>; clock?: ReturnType<typeof mock.clock> }
 
 async function boot($: Engine, on: On, w: Partial<World> = {}) {
   const world: World = { tool: { result: 'ok', text: 'ok', isError: false }, ctx: 1000, answer: 'NORMAL', five: 76, fetches: 0, classified: 0, history: [], writes: [], commands: [], appended: [], submitted: [], graphRuns: [], cleanRuns: [], cleanOut: {}, agents: [], hasGraph: true, files: {}, ...w }
@@ -41,7 +41,8 @@ async function boot($: Engine, on: On, w: Partial<World> = {}) {
   on('session.id', () => ({ value: 'old-session' }) as never)
   on('fs.write', (_$, e) => (world.writes.push(e.path), (world.files[e.path] = String((e as { text?: unknown }).text ?? (e as { content?: unknown }).content ?? '')), { value: undefined }) as never)
   on('fs.read', (_$, e) => ({ value: world.files[e.path] ?? Object.entries(world.files).find(([k]) => k.startsWith('*') && e.path.replace(/\\/g, '/').endsWith(k.slice(1)))?.[1] ?? (/plugin\.json$/.test(e.path) ? '{"version":"0.14.1"}' : undefined) }) as never)
-  on('command.run', (_$, e) => { if (e.command === 'clear' && world.noClear) throw new Error('not here'); world.commands.push(e.command); return { text: '' } as never })
+  // A real /clear leaves only the start-up (about 20k here); a /compact leaves the summary.
+  on('command.run', (_$, e) => { if (e.command === 'clear' && world.noClear) throw new Error('not here'); world.commands.push(e.command); if (e.command === 'clear') world.ctx = 20_000; if (e.command === 'compact') world.ctx = 60_000; return { text: '' } as never })
   on('session.compact', (_$, e) => (world.commands.push('compact'), (world.compactFocus = e.instructions), (world.ctx = 60_000), { messages: [{ role: 'user', text: 'summary', toolUses: [] }] }) as never)
   on('model.fork', () => (world.handoffModel = 'fork', { value: { isAnswered: true, text: 'TOPIC: Old login page\n## Done\n- built the login form', usage: U } }) as never)
   on('session.append', async (_$, e, next) => (world.appended.push(JSON.stringify(e.message)), next(e)))
@@ -53,6 +54,7 @@ async function boot($: Engine, on: On, w: Partial<World> = {}) {
     if (clean || e.argv[2] === 'uninstall') world.cleanRuns.push(e.argv.slice(clean ? 2 : 0).join(' '))
     else if (e.argv[0] !== 'node') world.graphRuns.push(`${e.argv.join(' ')} @ ${e.init?.cwd}`)
     if (clean && world.cleanFail) return { value: { exitCode: 1, stdout: '', stderr: world.cleanFail } } as never
+    if (e.argv[2] === 'update' && world.updateOut) return { value: { exitCode: 0, stdout: world.updateOut, stderr: '' } } as never
     if (String(e.argv[1] ?? '').endsWith('lifetime.js')) return { value: { exitCode: world.life === undefined ? 1 : 0, stdout: world.life ?? '', stderr: '' } } as never
     return { value: { exitCode: 0, stdout: clean ? JSON.stringify(world.cleanOut[String(e.argv[2])] ?? {}) : '', stderr: '' } } as never
   })
@@ -1173,4 +1175,139 @@ test('lifetime tokens: a number is shown; empty or failed output keeps the old f
   await $.turn.complete({ turnId: 't2', reason: 'answer', answer: 'done', durationMs: 1, isAborted: false, usage: { ...U, model: 'claude-sonnet-5-5' } } as never)
   await w.clock!.advance(100)
   expect(JSON.stringify(await ui.drawn())).toContain('15.3B')
+})
+
+// ---------- Random runs: many chats with random settings, sizes, check answers and messages. Whatever happens, the rules hold:
+// main replies run on Sonnet or Opus (never Haiku or anything else), effort is a real level within Max effort, nothing throws,
+// and /clear only ever runs with Compact + Clear on.
+const fuzzRng = (seed: number) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
+for (let chat = 0; chat < 200; chat++) {
+  test(`random chat ${chat}: 30 random messages keep every routing and shortening rule`, async ($, on) => {
+    const R = fuzzRng(7000 + chat)
+    const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(R() * xs.length)]!
+    const store: Record<string, unknown> = {
+      longAt: pick([0, 70_000, 100_000, 150_000, 'junk', undefined]), freshAt: pick([0, 40_000, 60_000, 100_000, -5, undefined]),
+      lockAt: pick([30_000, 60_000, 100_000, null]), shortenHow: pick([0, 1, 1, 7, undefined]), maxEffort: pick(['low', 'medium', 'high', 'xhigh', undefined, 'max']),
+      base: 45_000,
+    }
+    for (const k of ['lean', 'onDemand', 'ask', 'stepup', 'helpers', 'hand', 'graph', 'log', 'trim']) if (R() < 0.5) store[k] = pick(['on', 'off'])
+    const w = await boot($, on, { store, ctx: 1000, history: ['Build the login page'], noClear: R() < 0.3 })
+    const clearAllowed = store.shortenHow === 1
+    const texts = ['fix the bug in auth.ts', 'yes', 'ok do it', '+opus refactor the queue', '+sonnet tidy the css', '+extra design the sync protocol', '+high check this', '!opus x',
+      'Now write a CSV export for the reports screen', 'Plan the database migration', '', '   ', '<system-reminder>note</system-reminder>add tests', '@notes.md summarize this', 'C:\\Users\\a.png what is this',
+      'x'.repeat(5000), '日本語のテキスト 😀', 'Review C:/repo/src/a.ts and explain', '/compact', '<task-notification>done</task-notification>']
+    const answers = ['OPUS HIGH', 'SONNET LOW', 'SONNET MEDIUM NEW', 'OPUS XHIGH WORKER', 'HAIKU', 'HARD', 'HEAVY NEW', 'TRIVIAL', '', 'nonsense', 'OPUS MAX', 'SONNET MEDIUM SAME EXPERT']
+    for (let i = 0; i < 30; i++) {
+      w.answer = pick(answers)
+      w.ctx = pick([1000, 20_000, 45_000, 80_000, 120_000, 160_000, 260_000])
+      const sizeAtSay = w.ctx
+      const before = w.commands.length
+      if (R() < 0.1) await $.command.run({ command: pick(['route', 'fresh', 'why']), args: pick(['', 'auto', 'opus', 'sonnet', 'off', 'on', 'bogus']), origin: { kind: 'composer' } } as never)
+      const text = pick(texts)
+      await say($, text, pick(['composer', 'composer', 'composer', 'unknown', 'notification']))
+      await w.clock!.advance(pick([0, 50, 500, 4000]))
+      const seen = await step($, pick(['low', 'medium', 'high', 'xhigh', 'max']), pick(['claude-opus-5-5', 'claude-sonnet-5-5']))
+      expect([L.MODELS.opus, L.MODELS.sonnet]).toContain(seen.model)
+      expect(L.EFFORTS as readonly unknown[]).toContain(seen.effort)
+      const cap = L.EFFORTS.indexOf(store.maxEffort as never)
+      if (cap >= 0) expect(L.EFFORTS.indexOf(seen.effort as never) <= cap).toBe(true)
+      if (R() < 0.3) await $.turn.complete({ turnId: `t${i}`, reason: pick(['answer', 'aborted']), answer: 'done', durationMs: 1, isAborted: R() < 0.2, usage: { ...U, model: seen.model } } as never)
+      if (!clearAllowed) expect(w.commands).not.toContain('clear')
+      // Everything this message (and the end of its turn) set off has run: it shortened the chat once at most, compact OR clear,
+      // and only a chat that was really big (over the smallest size any setting allows: 30k past the 45k start).
+      await w.clock!.advance(1500)
+      const did = w.commands.slice(before)
+      expect(did.length).toBeLessThanOrEqual(1)
+      if (did.length) expect(sizeAtSay - 45_000).toBeGreaterThan(30_000)
+      if (did.includes('clear')) { expect(clearAllowed).toBe(true); expect(/\bNEW\b/i.test(w.answer)).toBe(true); expect(sizeAtSay - 45_000).toBeGreaterThan(40_000) }
+    }
+    await w.clock!.advance(5000)
+    if (!clearAllowed) expect(w.commands).not.toContain('clear')
+    expect(w.commands.every(c => c === 'compact' || c === 'clear')).toBe(true)
+  })
+}
+
+test('a message starting with "/" in a long chat is never held for shortening (the app would not take it back), and runs as typed', async ($, on) => {
+  const w = await boot($, on, { answer: 'NORMAL NEW', ctx: 200_000, history: ['Finish the login page'], store: { shortenHow: 1 } })
+  await say($, '/usr/local/bin is missing from PATH, fix the install script')
+  await w.clock!.advance(500)
+  expect(w.commands).toEqual([])
+  expect(w.submitted).toEqual(['/usr/local/bin is missing from PATH, fix the install script'])
+})
+
+// ---------- Compact only / Compact + Clear: one shortening per need, compact OR clear, and only when a size setting calls for it.
+// Every combination of the two settings, the two sizes, chat size and task kind (1,152 chats): the result must be exactly the rule.
+{
+  const sizes = [10_000, 40_000, 41_000, 60_000, 70_000, 99_000, 100_000, 150_000, 250_000] // chat above the 45k start, edges included
+  for (const how of [0, 1]) for (const longAt of [0, 70_000, 100_000, 150_000]) for (const freshAt of [0, 40_000, 60_000, 100_000])
+    for (const chat of sizes) for (const isNew of [true, false]) for (const noClear of [false, true]) {
+      const fresh = freshAt > 0 && chat > freshAt && isNew
+      const long = longAt > 0 && chat >= longAt
+      const want = fresh ? (how === 1 && !noClear ? 'clear' : 'compact') : long ? 'compact' : 'nothing'
+      test(`${how ? 'Compact + Clear' : 'Compact only'}, long ${longAt / 1000}k, new task ${freshAt / 1000}k, chat ${chat / 1000}k, ${isNew ? 'new' : 'same'} task${noClear ? ', clear refused' : ''}: ${want}`, async ($, on) => {
+        const text = 'Now write a CSV export for the reports screen'
+        const w = await boot($, on, { answer: `SONNET MEDIUM ${isNew ? 'NEW' : 'SAME'}`, ctx: 45_000 + chat, history: ['Finish the login page validation messages'], noClear, store: { shortenHow: how, longAt, freshAt, base: 45_000 } })
+        await say($, text)
+        for (let i = 0; i < 40 && !w.submitted.includes(text); i++) await w.clock!.advance(50)
+        await w.clock!.advance(2000)
+        expect(w.commands).toEqual(want === 'nothing' ? [] : [want])
+        expect(w.submitted).toEqual([text]) // the message always arrives, once
+        if (want === 'compact') expect(w.compactFocus).toContain(fresh ? 'new, unrelated task' : 'Keep everything needed')
+        if (how === 0 || !fresh) expect(w.handoffModel).toBeUndefined() // no handoff note unless a clear was planned
+      })
+    }
+}
+
+test('Compact + Clear: the end of a turn and a waiting message never both shorten (the message clears, the end-of-turn compaction stands down)', async ($, on) => {
+  const text = 'Now write a CSV export for the reports screen'
+  const w = await boot($, on, { answer: 'SONNET MEDIUM NEW', ctx: 250_000, history: ['Finish the login page'], store: { shortenHow: 1, longAt: 100_000, base: 45_000 } })
+  await say($, text) // held: cleared in 300 ms
+  await $.turn.complete({ turnId: 't0', reason: 'answer', answer: 'done', durationMs: 1, isAborted: false, usage: { ...U, model: 'claude-sonnet-5-5' } } as never) // plans a compaction in 1 s
+  await w.clock!.advance(3000)
+  expect(w.commands).toEqual(['clear'])
+  expect(w.submitted).toEqual([text])
+})
+
+test('Compact only: the end of a turn and a waiting message never both compact', async ($, on) => {
+  const text = 'Keep going on the login page and add the error states'
+  const w = await boot($, on, { answer: 'SONNET MEDIUM SAME', ctx: 250_000, history: ['Finish the login page'], store: { longAt: 100_000, base: 45_000 } })
+  await say($, text)
+  await $.turn.complete({ turnId: 't0', reason: 'answer', answer: 'done', durationMs: 1, isAborted: false, usage: { ...U, model: 'claude-sonnet-5-5' } } as never)
+  await w.clock!.advance(3000)
+  expect(w.commands).toEqual(['compact'])
+  expect(w.submitted).toEqual([text])
+})
+
+test('a /compact typed while a message waits counts: the message goes on without a second shortening', async ($, on) => {
+  const text = 'Now write a CSV export for the reports screen'
+  const w = await boot($, on, { answer: 'SONNET MEDIUM NEW', ctx: 250_000, history: ['Finish the login page'], store: { shortenHow: 1, longAt: 100_000, base: 45_000 } })
+  await say($, text)
+  await $.session.compact({ instructions: '', messages: [{ role: 'user', text: 'old chat', toolUses: [] }] } as never) // the person's own /compact lands first
+  await w.clock!.advance(3000)
+  expect(w.commands).toEqual(['compact'])
+  expect(w.submitted).toEqual([text])
+})
+
+test('Compact + Clear: a long chat on the same task, turn after turn, is only ever compacted', async ($, on) => {
+  const w = await boot($, on, { answer: 'SONNET MEDIUM SAME', ctx: 1000, history: ['Finish the login page'], store: { shortenHow: 1, longAt: 100_000, base: 45_000 } })
+  for (let i = 0; i < 6; i++) {
+    w.ctx += 60_000
+    await say($, `Next part of the login page, step ${i}`)
+    await w.clock!.advance(500)
+    await step($)
+    await $.turn.complete({ turnId: `t${i}`, reason: 'answer', answer: 'done', durationMs: 1, isAborted: false, usage: { ...U, model: 'claude-sonnet-5-5' } } as never)
+    await w.clock!.advance(1500)
+  }
+  expect(w.commands.length).toBeGreaterThan(0)
+  expect(w.commands.every(c => c === 'compact')).toBe(true)
+})
+
+test('Update that leaves the old version in place (a pin it cannot change) is not reported as installed: the notice stays', async ($, on) => {
+  const w = await boot($, on, { store: {}, remote: '0.30.0', updateOut: '✔ autopilot is already at the latest version (0.14.1).' })
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  await w.clock!.advance(10)
+  await ui.press({ key: 'do-update' } as never)
+  expect(w.graphRuns.some(r => r.startsWith('claude plugin update autopilot@autopilot'))).toBe(true)
+  expect(await ui.find({ type: 'Button', key: 'do-update' } as never)).toBeDefined()
+  await ui.unmount()
 })

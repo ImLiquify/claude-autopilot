@@ -18,8 +18,13 @@ const record = path.join(root, 'autopilot', 'clean-off.json')
 const SELF = /^autopilot@/
 
 const readJson = (p, def) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')) } catch { return def } }
+// A damaged file can parse to null, a number or a list: these read only the shape they expect, else an empty one.
+const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v)
+const readObj = p => { const v = readJson(p, {}); return isObj(v) ? v : {} }
+const readList = p => { const v = readJson(p, []); return Array.isArray(v) ? v.filter(x => typeof x === 'string') : [] }
 const exists = p => { try { fs.lstatSync(p); return true } catch { return false } }
 const isDir = p => { try { return fs.statSync(p).isDirectory() } catch { return false } }
+const mtimeOf = p => { try { return fs.statSync(p).mtimeMs } catch { return 0 } }
 
 // Every SKILL.md under a folder, a few levels deep: plugins nest them as skills/<name>/SKILL.md or deeper.
 const skillsIn = (dir, depth = 4) => {
@@ -60,8 +65,8 @@ const usage = () => {
       const p = path.join(d, e.name)
       if (e.isDirectory()) { walk(p); continue }
       if (!e.name.endsWith('.jsonl')) continue
-      const t = fs.statSync(p).mtimeMs
-      if (now - t > UNUSED_DAYS * DAY) continue
+      const t = mtimeOf(p)
+      if (!t || now - t > UNUSED_DAYS * DAY) continue
       const main = !e.name.startsWith('agent-') && !p.includes(`${path.sep}subagents${path.sep}`)
       let start = 0, peak = 0
       for (const line of linesOf(p)) {
@@ -69,7 +74,7 @@ const usage = () => {
           const c = ctxOf(line)
           if (c > 0) { if (!start) start = c; if (c > peak) peak = c }
         }
-        if (main && dirs.size < 200) { const cwd = /"cwd":"((?:[^"\\]|\\.)+)"/.exec(line)?.[1]; if (cwd) dirs.add(JSON.parse(`"${cwd}"`)) }
+        if (main && dirs.size < 200) { const cwd = /"cwd":"((?:[^"\\]|\\.)+)"/.exec(line)?.[1]; if (cwd) try { dirs.add(JSON.parse(`"${cwd}"`)) } catch {} }
         const ms = [...line.matchAll(USE)]
         if (!ms.length) continue
         const at = Date.parse(/"timestamp":"([^"]+)"/.exec(line)?.[1] ?? '') || t
@@ -95,7 +100,7 @@ const COSTLY = {
   Stop: 'runs every time Claude finishes a reply and can make Claude keep working',
   SubagentStop: 'runs every time a helper agent finishes and can make it keep working',
 }
-const hookEvents = file => Object.keys(readJson(file, {})?.hooks ?? {}).filter(e => COSTLY[e])
+const hookEvents = file => { const h = readObj(file).hooks; return isObj(h) ? Object.keys(h).filter(e => COSTLY[e]) : [] }
 
 // The record can name an old version folder after an update; the newest folder beside it is the one in use.
 const installDir = p => {
@@ -108,9 +113,10 @@ const installDir = p => {
 
 // lean: the mod lists other plugins' skills by name only, so a plugin's skills cost a few tokens each, not their descriptions.
 const scan = lean => {
-  const settings = readJson(path.join(root, 'settings.json'), {})
-  const enabled = settings.enabledPlugins ?? {}
-  const installed = readJson(path.join(root, 'plugins', 'installed_plugins.json'), { plugins: {} }).plugins ?? {}
+  const settings = readObj(path.join(root, 'settings.json'))
+  const enabled = isObj(settings.enabledPlugins) ? settings.enabledPlugins : {}
+  const plugs = readObj(path.join(root, 'plugins', 'installed_plugins.json')).plugins
+  const installed = isObj(plugs) ? plugs : {}
   const { last: used, count, chats, dirs } = usage()
   const lastOf = keys => Math.max(0, ...keys.map(k => used.get(k) ?? 0))
   const usesOf = keys => new Set(keys.flatMap(k => [...(count.get(k) ?? [])])).size
@@ -121,7 +127,7 @@ const scan = lean => {
   for (const [id, on] of Object.entries(enabled)) {
     if (!on || SELF.test(id)) continue
     const name = id.split('@')[0]
-    const inst = (installed[id] ?? []).map(x => ({ ...x, installPath: installDir(x.installPath) })).find(x => x.installPath)
+    const inst = (Array.isArray(installed[id]) ? installed[id] : []).filter(isObj).map(x => ({ ...x, installPath: typeof x.installPath === 'string' ? installDir(x.installPath) : undefined })).find(x => x.installPath)
     if (!inst) { items.push({ id: `plugin:${id}`, kind: 'plugin', name, reason: 'broken: turned on but not installed', tokens: 0, pick: true }); continue }
     const skills = skillsIn(inst.installPath).map(skillMeta)
     const agents = (() => { try { return fs.readdirSync(path.join(inst.installPath, 'agents')).filter(f => f.endsWith('.md')).map(f => f.slice(0, -3)) } catch { return [] } })()
@@ -187,7 +193,7 @@ const scan = lean => {
     if (s > 6000) notes.push(`The memory index ${f} is about ${k(s)} tokens and loads in every chat of that project. Merge or remove old entries.`)
   }
   // Your own hooks in settings.json.
-  for (const [ev, list] of Object.entries(settings.hooks ?? {})) {
+  for (const [ev, list] of Object.entries(isObj(settings.hooks) ? settings.hooks : {})) {
     if (!COSTLY[ev]) continue
     for (const h of (Array.isArray(list) ? list : []).flatMap(x => x?.hooks ?? [])) {
       const what = String(h?.command ?? h?.prompt ?? h?.type ?? 'a hook').replace(/\s+/g, ' ').slice(0, 70)
@@ -195,8 +201,9 @@ const scan = lean => {
     }
   }
   // MCP servers you added yourself (~/.claude.json): unused ones still list their tools in every chat.
-  const cj = readJson(path.join(home, '.claude.json'), {})
-  const servers = [...Object.keys(cj.mcpServers ?? {}).map(n => [n, 'all chats']), ...Object.entries(cj.projects ?? {}).flatMap(([p, v]) => Object.keys(v?.mcpServers ?? {}).map(n => [n, p]))]
+  const cj = readObj(path.join(home, '.claude.json'))
+  const keysOf = v => (isObj(v) ? Object.keys(v) : [])
+  const servers = [...keysOf(cj.mcpServers).map(n => [n, 'all chats']), ...Object.entries(isObj(cj.projects) ? cj.projects : {}).flatMap(([p, v]) => keysOf(v?.mcpServers).map(n => [n, p]))]
   for (const [n, where] of servers) {
     const key = `mcp__${n.replace(/[^A-Za-z0-9_-]/g, '_')}`
     if (![...used.keys()].some(u => u === key || u.startsWith(`${key}_`))) notes.push(`The MCP server ${n} (${where === 'all chats' ? 'on in every chat' : `in ${where}`}) was not used in ${UNUSED_DAYS} days. Remove it with: claude mcp remove ${n}${where === 'all chats' ? ' -s user' : ''}`)
@@ -205,7 +212,7 @@ const scan = lean => {
   for (const [dir, what, keyOf] of [['agents', 'agent', n => n], ['commands', 'command', n => n]]) {
     for (const f of (() => { try { return fs.readdirSync(path.join(root, dir)).filter(f => f.endsWith('.md')) } catch { return [] } })()) {
       const n = f.slice(0, -3)
-      if (!used.has(keyOf(n)) && (now - fs.statSync(path.join(root, dir, f)).mtimeMs) / DAY >= NEW_DAYS) notes.push(`Your ${what} ${n} (~/.claude/${dir}/${f}) was not used in ${UNUSED_DAYS} days and is listed in every chat. Move it out of that folder if you do not need it.`)
+      if (!used.has(keyOf(n)) && (now - (mtimeOf(path.join(root, dir, f)) || now)) / DAY >= NEW_DAYS) notes.push(`Your ${what} ${n} (~/.claude/${dir}/${f}) was not used in ${UNUSED_DAYS} days and is listed in every chat. Move it out of that folder if you do not need it.`)
     }
   }
 
@@ -221,10 +228,10 @@ const scan = lean => {
 
 const settingsFile = path.join(root, 'settings.json')
 const off = ids => {
-  const rec = readJson(record, [])
+  const rec = readList(record)
   const plugins = ids.filter(i => i.startsWith('plugin:')).map(i => i.slice(7))
   if (plugins.length) {
-    const s = readJson(settingsFile, null)
+    const s = (v => (isObj(v) ? v : null))(readJson(settingsFile, null))
     if (!s) throw new Error('settings.json could not be read')
     fs.mkdirSync(path.join(root, 'autopilot'), { recursive: true })
     fs.copyFileSync(settingsFile, path.join(root, 'autopilot', `settings-before-clean-${now}.json`))
@@ -241,7 +248,7 @@ const off = ids => {
   fs.writeFileSync(record, JSON.stringify([...new Set(rec)], null, 2))
   return { off: ids.length }
 }
-const forget = ids => fs.writeFileSync(record, JSON.stringify(readJson(record, []).filter(i => !ids.includes(i)), null, 2))
+const forget = ids => fs.writeFileSync(record, JSON.stringify(readList(record).filter(i => !ids.includes(i)), null, 2))
 const del = ids => {
   const done = []
   for (const i of ids.filter(i => i.startsWith('skill:'))) {
@@ -254,8 +261,8 @@ const del = ids => {
   return { deleted: done.length }
 }
 const restore = () => {
-  const rec = readJson(record, [])
-  const s = readJson(settingsFile, null)
+  const rec = readList(record)
+  const s = (v => (isObj(v) ? v : null))(readJson(settingsFile, null))
   for (const i of rec) {
     if (i.startsWith('plugin:') && s) s.enabledPlugins = { ...s.enabledPlugins, [i.slice(7)]: true }
     if (i.startsWith('skill:')) { const n = i.slice(6), from = path.join(offDir, n), to = path.join(root, 'skills', n); if (exists(from) && !exists(to)) fs.renameSync(from, to) }
