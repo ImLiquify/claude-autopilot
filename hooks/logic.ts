@@ -28,16 +28,17 @@ export const capEffort = <E>(effort: E, ceiling?: string): E | 'xhigh' => {
   return i >= 0 && c >= 0 && i > c ? (EFFORTS[c] as E) : e
 }
 
+// "+opus fix this": the app runs a message that starts with "!" as a shell command, so the overrides start with "+" ("!" still works in the terminal's print mode).
 export const parsePrefix = (text: string): { text: string; force?: '!opus' | '!sonnet' | '!high' | '!extra' } => {
-  const m = /^\s*(!opus|!sonnet|!high|!extra)\b\s*/i.exec(text)
-  return m ? { text: text.slice(m[0].length), force: m[1]!.toLowerCase() as never } : { text }
+  const m = /^\s*[+!](opus|sonnet|high|extra)\b\s*/i.exec(text)
+  return m ? { text: text.slice(m[0].length), force: `!${m[1]!.toLowerCase()}` as never } : { text }
 }
 
 export const forced = (force: string, base: Route): Route =>
-  force === '!opus' ? { family: 'opus', effort: 'high', tier: 'HARD', reason: 'you asked: !opus' }
-  : force === '!sonnet' ? { family: 'sonnet', effort: 'medium', tier: 'NORMAL', reason: 'you asked: !sonnet' }
-  : force === '!extra' ? { family: 'opus', effort: 'xhigh', tier: 'HEAVY', reason: 'you asked: !extra' }
-  : { ...base, effort: 'high', reason: 'you asked: !high' }
+  force === '!opus' ? { family: 'opus', effort: 'high', tier: 'HARD', reason: 'you asked: +opus' }
+  : force === '!sonnet' ? { family: 'sonnet', effort: 'medium', tier: 'NORMAL', reason: 'you asked: +sonnet' }
+  : force === '!extra' ? { family: 'opus', effort: 'xhigh', tier: 'HEAVY', reason: 'you asked: +extra' }
+  : { ...base, effort: 'high', reason: 'you asked: +high' }
 
 export const parseTier = (answer: string): Tier | undefined => {
   const up = answer.toUpperCase()
@@ -51,14 +52,11 @@ export const parseRoute = (answer: string): Route | undefined => {
   // Haiku only routes; a stray HAIKU answer gets Sonnet's lowest rung, so main replies stay on Sonnet or Opus.
   if (up.includes('HAIKU')) return { family: 'sonnet', effort: 'low', tier: 'TRIVIAL', reason: 'quick task' }
   const family: Family | undefined = up.includes('OPUS') ? 'opus' : up.includes('SONNET') ? 'sonnet' : undefined
-  // The check never picks xhigh (only !extra does): an XHIGH or HEAVY answer anyway runs at high.
-  const found = [...EFFORTS].reverse().find(e => up.includes(e.toUpperCase())) // xhigh before high
-  const effort = found === 'xhigh' ? 'high' : found
-  if (!family || !effort) { const t = parseTier(answer); return t && routeFor(t === 'HEAVY' ? 'HARD' : t) }
+  // Any effort on either model, low to xhigh; the Max effort setting caps it when the route is set.
+  const effort = [...EFFORTS].reverse().find(e => up.includes(e.toUpperCase())) // xhigh before high
+  if (!family || !effort) { const t = parseTier(answer); return t && routeFor(t) }
   const tier = TIERS[EFFORTS.indexOf(effort)]!
-  // "Sonnet, but high effort" means Haiku found it hard: hard work goes to Opus. Measured: it gave that answer for open bugs and deep explanations.
-  const hard = EFFORTS.indexOf(effort) >= EFFORTS.indexOf('high')
-  return { family: hard ? 'opus' : family, effort, tier, reason: TABLE[tier][2] }
+  return { family, effort, tier, reason: TABLE[tier][2] }
 }
 
 // A reply that only carries the last task on ("yes", "ok do it", "go on"): not a new task.
@@ -72,8 +70,6 @@ export const isFollowUp = (text: string) => {
 // a mod's re-send would lose it. An email ("name@mail.com") is not an @file: the @ must start a word.
 export const mentionsFile = (text: string) =>
   /\[(Image|File)\b|(^|[\s(`'"])@[\w./\\-]+\.\w{1,5}\b|\b[A-Za-z]:[\\/]\S+\.\w{1,5}\b|(^|[\s(`'"])~?\/[\w.-]+\/\S*\.\w{1,5}\b/i.test(text)
-
-export const COMPLAINT = /\b(still (broken|failing|not working|wrong|the same)|(does ?n[o']?t|did ?n[o']?t|is ?n[o']?t) (work|fix)|not fixed|that'?s wrong|same (error|problem|issue)|wrong again)\b/i
 
 // The real check on Haiku's guess: a complaint or a stuck turn steps the route up one rung.
 // Effort first (the cache is kept), then Sonnet -> Opus; nothing above Opus high.
@@ -140,15 +136,19 @@ export const stuckReason = (w: Watch, t: ToolSeen): string | undefined => {
 }
 
 // --- Usage windows for the banner.
-export type Window = { pct: number; resetsAt?: string; at?: number } // at: when it was read
+export type Window = { pct: number; resetsAt?: string; at?: number; api?: boolean } // at: when it was read; api: from the usage endpoint
 
-// Two readings of one limit: a later reset is a newer window and wins; within one window usage only rises,
-// so the higher figure is the fresher one (a chat's own figure lags until that chat gets a reply).
+// Two readings of one limit. The usage endpoint is the truth: its newest reading wins even when lower or without a
+// reset time (a usage reset drops the figure, and an unused window has no reset time yet). Otherwise a later reset is a
+// newer window and wins; within one window the higher figure wins (a chat's own figure lags until that chat gets a reply).
 export const merge = (a?: Window, b?: Window): Window | undefined => {
   if (!a || !b) return a ?? b
+  const ta = a.at ?? 0, tb = b.at ?? 0
+  if (b.api && tb >= ta && !(a.api && ta === tb && a.pct > b.pct)) return b
+  if (a.api && ta >= tb) return a
   const ra = Date.parse(a.resetsAt ?? '') || 0, rb = Date.parse(b.resetsAt ?? '') || 0
   if (Math.abs(ra - rb) > 60_000) return ra > rb ? a : b
-  return a.pct !== b.pct ? (a.pct > b.pct ? a : b) : (a.at ?? 0) >= (b.at ?? 0) ? a : b
+  return a.pct !== b.pct ? (a.pct > b.pct ? a : b) : ta >= tb ? a : b
 }
 
 // " · 2m ago" once a reading is over 90 s old; nothing while it is fresh or its time is unknown.
@@ -160,6 +160,28 @@ export const ago = (at: number | undefined, now: number) => {
 // Past its reset time a window is empty again until fresh numbers arrive.
 export const current = (w: Window | undefined, now: number): Window | undefined =>
   w?.resetsAt && Date.parse(w.resetsAt) <= now ? { pct: 0 } : w
+
+// Cost per message: how far the 5-hour meter moved from one typed message to the next, kept apart for Autopilot on and off,
+// so the two can be compared on the same account. Only within one window, with both readings fresh and at most 30 minutes apart
+// (a longer gap is time away, not this message). Other chats spending at the same time are counted too, the same way on both sides.
+export type Side = 'on' | 'off'
+export type CostTally = Record<Side, { n: number; sum: number }>
+export type Reading = { pct: number; resetsAt?: string; at: number; side: Side }
+export const freshTally = (): CostTally => ({ on: { n: 0, sum: 0 }, off: { n: 0, sum: 0 } })
+export const tallyCost = (t: CostTally | undefined, prev: Reading | undefined, cur: Reading): CostTally => {
+  const out = t ? { on: { ...t.on }, off: { ...t.off } } : freshTally()
+  if (!prev || prev.resetsAt !== cur.resetsAt || cur.at - prev.at > 30 * 60_000 || cur.pct < prev.pct) return out
+  out[prev.side] = { n: out[prev.side].n + 1, sum: out[prev.side].sum + (cur.pct - prev.pct) }
+  return out
+}
+// One line for Settings: the average share of the 5-hour limit each message took, on and off.
+export const costLine = (t: CostTally | undefined) => {
+  const avg = (s: { n: number; sum: number }) => `${(s.sum / s.n).toFixed(2)}% of your 5-hour limit per message`
+  if (!t || t.on.n + t.off.n === 0) return 'Not measured yet: it fills in as you send messages.'
+  const on = t.on.n ? `With Autopilot on: ${avg(t.on)} (${t.on.n} message${t.on.n === 1 ? "" : "s"}).` : ''
+  const off = t.off.n ? `With Autopilot off: ${avg(t.off)} (${t.off.n} message${t.off.n === 1 ? "" : "s"}).` : 'Turn Autopilot off for a few messages to compare.'
+  return [on, off].filter(Boolean).join(' ')
+}
 
 // "3h 12m", "3d 4h", "now": time left until an ISO reset moment.
 export const resetsIn = (iso: string | undefined, now: number) => {
@@ -183,43 +205,12 @@ export const parseUsage = (text: string): { five?: Window; week?: Window } => {
 }
 
 
-// --- Dashboard to-do list: /todo <text> adds, /todo done <n> ticks (or unticks), /todo clear drops ticked, /todo lists.
-export type Todo = { text: string; done: boolean; suggested?: string } // suggested: Claude's reason it looks finished, awaiting the person
-// Ticking (or unticking) settles any suggestion: the person has reviewed it.
-export const tick = ({ suggested: _, ...t }: Todo): Todo => ({ ...t, done: !t.done })
-export const todoCmd = (list: readonly Todo[], args: string): { list: Todo[]; text: string } => {
-  const a = args.trim()
-  const n = /^done\s+(\d+)$/i.exec(a)
-  if (n) {
-    const i = Number(n[1]) - 1, t = list[i]
-    if (!t) return { list: [...list], text: `There is no item ${n[1]}.` }
-    return { list: list.map((x, j) => (j === i ? tick(x) : x)), text: `${t.done ? 'Reopened' : 'Done'}: ${t.text}` }
-  }
-  if (/^clear$/i.test(a)) {
-    const keep = list.filter(t => !t.done)
-    return { list: keep, text: `Cleared ${list.length - keep.length} finished item(s).` }
-  }
-  if (!a) return { list: [...list], text: list.length ? list.map((t, i) => `${i + 1}. ${t.done ? '☑' : '☐'} ${t.text}`).join('\n') : 'Your to-do list is empty. Add one with /todo <text>.' }
-  return { list: [...list, { text: a.slice(0, 200), done: false }], text: `Added: ${a.slice(0, 200)}` }
-}
-
 // The desktop app puts hidden <system-reminder> notes in front of what the user typed; the request is what follows.
 export const splitNotes = (text: string) => {
   const head = /^(\s*<system-reminder>[\s\S]*?<\/system-reminder>)*\s*/.exec(text)?.[0] ?? ''
   return { head, body: text.slice(head.length) }
 }
 
-// Claude's side of the list: it reads it, and may flag an open item as looking finished. Only the person ticks it.
-export const todoListText = (list: readonly Todo[]) =>
-  list.length ? list.map((t, i) => `${i + 1}. [${t.done ? 'x' : ' '}] ${t.text}${t.suggested ? ' (flagged, waiting for the user to review)' : ''}`).join('\n') : 'The to-do list is empty.'
-export const suggestDone = (list: readonly Todo[], n: number, why: string): { list: Todo[]; text: string; flagged?: string } => {
-  const t = list[n - 1]
-  if (!t) return { list: [...list], text: `There is no item ${n}.\n${todoListText(list)}` }
-  if (t.done) return { list: [...list], text: `Item ${n} is already ticked.` }
-  const reason = why.trim().slice(0, 160) || 'looks finished'
-  return { list: list.map((x, j) => (j === n - 1 ? { ...x, suggested: reason } : x)), flagged: t.text,
-    text: `Flagged "${t.text}" for the user to review. Tell them you think it is done and why; do not say it is ticked, they tick it themselves.` }
-}
 
 // "0.14.0" vs "0.13.3": true when a is a later version than b. Anything unparsable counts as not newer.
 export const newer = (a: string, b: string) => {
@@ -230,13 +221,14 @@ export const newer = (a: string, b: string) => {
 }
 
 // What changed since `mine`, from a CHANGELOG.md whose sections start "## 0.21.0": the bullets of every newer version, newest first.
-export const changesSince = (md: string, mine: string, max = 8) => {
+// Every version between this copy and the newest, each line marked with its version: one update installs all of them at once.
+export const changesSince = (md: string, mine: string, max = 40) => {
   const out: string[] = []
-  let take = false
+  let take: string | undefined
   for (const line of md.split(/\r?\n/)) {
     const h = /^##\s+v?(\d+(?:\.\d+)*)/.exec(line)
-    if (h) take = newer(h[1]!, mine)
-    else if (take && /^\s*[-*]\s+/.test(line)) out.push(line.replace(/^\s*[-*]\s+/, '').trim())
+    if (h) take = newer(h[1]!, mine) ? h[1] : undefined
+    else if (take && /^\s*[-*]\s+/.test(line)) out.push(`${take}: ${line.replace(/^\s*[-*]\s+/, '').trim()}`)
   }
   return out.length > max ? [...out.slice(0, max - 1), `…and ${out.length - max + 1} more on GitHub`] : out
 }
@@ -267,7 +259,19 @@ const START_TEXTS = [
   /PONYTAIL MODE ACTIVE[\s\S]*?## Levels[^\n]*\n+(?:\|[^\n]*(?:\n|$))+/, // Ponytail at a chat's start
   /Ponytail is active for this prompt:[^\n]*\n?/, // Ponytail's per-message reminder
 ]
-export const cutStartTexts = (text: string) => START_TEXTS.reduce((t, re) => t.replace(re, ''), text)
+const cutPlain = (text: string) => START_TEXTS.reduce((t, re) => t.replace(re, ''), text)
+// A hook may answer in JSON ({ hookSpecificOutput: { additionalContext } }), where line breaks are escaped and the plain patterns miss:
+// the block is cut inside additionalContext, and a JSON left with nothing to say becomes empty.
+export const cutStartTexts = (text: string) => {
+  try {
+    const o = JSON.parse(text) as { hookSpecificOutput?: { additionalContext?: unknown } }
+    const ctx = o?.hookSpecificOutput?.additionalContext
+    if (typeof ctx !== 'string') return cutPlain(text)
+    const cut = cutPlain(ctx)
+    if (cut === ctx) return text
+    return cut.trim() ? JSON.stringify({ ...o, hookSpecificOutput: { ...o.hookSpecificOutput, additionalContext: cut } }, null, 2) : ''
+  } catch { return cutPlain(text) }
+}
 
 // The settings.json entry Claude installs Autopilot from, pinned to a release tag (`v0.19.0`) or, with no tag, following the latest.
 export const AP_REPO = 'ImLiquify/claude-autopilot'
@@ -309,18 +313,21 @@ export const isHome = (cwd: string, home: string) => {
 }
 
 // ---------- Settings: each choice in plain words, with the number behind it. 0 = never.
-export type Choice = { key: string; label: string; help: string; options: readonly (readonly [string, number])[]; def: number }
+export type Choice = { key: string; label: string; help: string; options: readonly (readonly [string, number])[]; def: number; plain?: boolean } // plain: not a size
 export const CHOICES: readonly Choice[] = [
   // 100k of chat on top of the start-up size: past that every step re-reads a lot and answers get vaguer, and a 200k-window model is near its own limit.
   { key: 'longAt', label: 'Shorten a chat when it gets long', def: 100_000,
     help: 'Claude re-reads the whole chat for every message, so a long chat costs more each time. Autopilot runs /compact on it: same chat, the older part summarized, the latest messages kept.',
     options: [['Sooner', 70_000], ['Normal', 100_000], ['Later', 150_000], ['Never', 0]] },
   { key: 'freshAt', label: 'Shorten the chat when I switch to a different task', def: 60_000,
-    help: 'Only for a new, unrelated task, and only once the chat is bigger than this. Runs /compact with a short summary: same chat, nothing deleted.',
+    help: 'Only for a new, unrelated task, and only once the chat is bigger than this. Runs /compact with a short summary: same chat, nothing deleted. With Compact + Clear below, it clears instead, with a full handoff note.',
     options: [['Sooner', 40_000], ['Normal', 60_000], ['Later', 100_000], ['Never', 0]] },
   { key: 'lockAt', label: 'Stop switching models once a chat is', def: 30_000,
     help: 'Switching models in a long chat makes Claude re-read all of it, which costs about as much as 30 normal messages. Effort can still change, and the model can again after /compact or an hour away.',
     options: [['Short', 30_000], ['Medium', 60_000], ['Long', 100_000]] },
+  { key: 'shortenHow', label: 'How to shorten a chat', def: 0, plain: true,
+    help: 'Compact only: /compact summarizes the chat in place. Compact + Clear: a long chat on the same task is still compacted, but a switch to a new task clears the chat and starts fresh from a full handoff note (your messages word for word, files changed, how to run and test, what failed, the next step, and where the old chat is saved). A fresh chat costs less per message and keeps Claude focused. In the desktop app the old messages leave the window.',
+    options: [['Compact only', 0], ['Compact + Clear', 1]] },
 ]
 // A stored value only counts when it is one of the options; anything else is the default.
 export const choiceValue = (c: Choice, stored: unknown) => (c.options.some(([, n]) => n === stored) ? (stored as number) : c.def)
@@ -380,4 +387,30 @@ export const idleStage = (ms: number): 'idle' | 'sleep' | number => {
 export const pickAct = (prev?: Act, r = Math.random()): Act => {
   const pool = ACTS.filter(a => a !== prev)
   return pool[Math.min(pool.length - 1, Math.floor(r * pool.length))]!
+}
+
+// --- Trim command output: what a terminal would show, minus exact repeats. Lossless where it matters: a unique line is never
+// dropped, an error line is never collapsed, short output is left as it is, and each collapse says how many lines it stood for.
+const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g
+const ALARM = /error|fail|warn|exception|traceback|panic|fatal/i
+export const TRIM_MIN = 2000
+export const trimOutput = (text: string): { text: string; cut: number } => {
+  if (text.length < TRIM_MIN) return { text, cut: 0 }
+  // A progress bar redraws its line with \r: only its last state is what anyone saw.
+  const lines = text.replace(ANSI, '').split('\n').map(l => (l.includes('\r') ? l.split('\r').filter(Boolean).pop() ?? '' : l).trimEnd())
+  const out: string[] = []
+  let cut = 0
+  for (let i = 0; i < lines.length; ) {
+    let j = i + 1
+    while (j < lines.length && lines[j] === lines[i]) j++
+    const n = j - i
+    if (n >= 3 && !ALARM.test(lines[i]!)) {
+      out.push(lines[i]!)
+      if (lines[i]!.trim()) out.push(`… (the line above repeated ${n - 1} more times)`)
+      cut += n - 1
+    } else out.push(...lines.slice(i, j))
+    i = j
+  }
+  const joined = out.join('\n')
+  return { text: joined, cut: joined.length < text.length ? cut : 0 }
 }

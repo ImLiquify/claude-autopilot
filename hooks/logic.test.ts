@@ -4,9 +4,9 @@ import * as L from './logic'
 
 test('changelog: bullets of every newer version, newest first, capped', async () => {
   const md = '# Changelog\n\n## 0.21.0 (2026-11-10)\n- A\n- B\n\n## v0.20.0\n* C\n\n## 0.19.0\n- D\n'
-  expect(L.changesSince(md, '0.19.0')).toEqual(['A', 'B', 'C'])
+  expect(L.changesSince(md, '0.19.0')).toEqual(['0.21.0: A', '0.21.0: B', '0.20.0: C'])
   expect(L.changesSince(md, '0.21.0')).toEqual([])
-  expect(L.changesSince(md, '0.0.1', 3)).toEqual(['A', 'B', '…and 2 more on GitHub'])
+  expect(L.changesSince(md, '0.0.1', 3)).toEqual(['0.21.0: A', '0.21.0: B', '…and 2 more on GitHub'])
 })
 
 test('pinning: the autopilot source gets or loses a release tag, whatever form it was in', async () => {
@@ -29,11 +29,9 @@ test('routing table: each tier gets its model and effort', async () => {
   expect(L.parseTier('?')).toBeUndefined()
 })
 
-test('the check names model and effort: every effort up to high works on Opus (XHIGH runs at high), and Sonnet up to medium', async () => {
-  expect(L.parseRoute('OPUS XHIGH')).toMatchObject({ family: 'opus', effort: 'high' })
-  expect(L.parseRoute('HEAVY')).toMatchObject({ family: 'opus', effort: 'high' })
-  for (const e of L.EFFORTS.filter(x => x !== 'xhigh')) expect(L.parseRoute(`OPUS ${e.toUpperCase()}`)).toMatchObject({ family: 'opus', effort: e })
-  for (const e of ['low', 'medium'] as const) expect(L.parseRoute(`SONNET ${e.toUpperCase()}`)).toMatchObject({ family: 'sonnet', effort: e })
+test('the check names model and effort: every effort, low to xhigh, on Sonnet and on Opus', async () => {
+  for (const f of ['sonnet', 'opus'] as const) for (const e of L.EFFORTS) expect(L.parseRoute(`${f.toUpperCase()} ${e.toUpperCase()}`)).toMatchObject({ family: f, effort: e })
+  expect(L.parseRoute('HEAVY')).toMatchObject({ family: 'opus', effort: 'xhigh' })
   expect(L.parseRoute('HARD')).toMatchObject({ family: 'opus', effort: 'high' })
   expect(L.parseRoute('?')).toBeUndefined()
 })
@@ -102,6 +100,12 @@ test('usage readings: a newer window wins, the higher figure wins within one, an
   expect(L.merge({ pct: 90, resetsAt: R }, { pct: 3, resetsAt: NEXT })?.pct).toBe(3)
   expect(L.merge({ pct: 84 }, { pct: 5, resetsAt: R })?.pct).toBe(5) // an old file without a reset time loses
   expect(L.merge(undefined, { pct: 5 })?.pct).toBe(5)
+  // a usage reset: the endpoint's newer, lower reading wins, with or without a reset time
+  expect(L.merge({ pct: 60, resetsAt: R, at: 1, api: true }, { pct: 2, resetsAt: R, at: 2, api: true })?.pct).toBe(2)
+  expect(L.merge({ pct: 60, resetsAt: R, at: 1, api: true }, { pct: 0, at: 2, api: true })?.pct).toBe(0)
+  expect(L.merge({ pct: 0, at: 2, api: true }, { pct: 60, resetsAt: R, at: 1 })?.pct).toBe(0) // an older chat figure can't undo it
+  expect(L.merge({ pct: 10, resetsAt: R, at: 1, api: true }, { pct: 12, resetsAt: R, at: 2 })?.pct).toBe(12) // a newer chat figure may raise it
+  expect(L.merge({ pct: 10, resetsAt: R, at: 1, api: true }, { pct: 8, resetsAt: R, at: 2 })?.pct).toBe(10) // but never lower it
   expect(L.ago(1_000, 60_000)).toBe('')
   expect(L.ago(0, 120_000)).toBe(' · 2m ago')
   expect(L.ago(0, 7_200_000)).toBe(' · 2h ago')
@@ -115,31 +119,9 @@ test('mentionsFile spots files the app passes as text', () => {
   expect(L.mentionsFile('Now write a CSV export for the reports screen')).toBe(false)
 })
 
-test('todo: add, tick, untick, list and clear', () => {
-  let r = L.todoCmd([], 'reply to Sam')
-  r = L.todoCmd(r.list, 'ship the banner')
-  r = L.todoCmd(r.list, 'done 1')
-  expect(r.list).toEqual([{ text: 'reply to Sam', done: true }, { text: 'ship the banner', done: false }])
-  expect(L.todoCmd(r.list, '').text).toBe('1. ☑ reply to Sam\n2. ☐ ship the banner')
-  expect(L.todoCmd(r.list, 'done 9').text).toBe('There is no item 9.')
-  expect(L.todoCmd(r.list, 'done 1').list[0]!.done).toBe(false)
-  expect(L.todoCmd(r.list, 'clear').list).toEqual([{ text: 'ship the banner', done: false }])
-})
-
 test('Haiku only routes: a stray HAIKU answer runs on Sonnet low, and a route left on Haiku steps up to Sonnet', () => {
   expect(L.parseRoute('HAIKU LOW')).toMatchObject({ family: 'sonnet', effort: 'low' })
   expect(L.escalate({ family: 'haiku', effort: 'low', tier: 'TRIVIAL', reason: 'x' }, 'stuck')).toMatchObject({ family: 'sonnet', effort: 'medium' })
-})
-
-test('Claude can flag an open to-do for review; ticking it settles the flag', () => {
-  const list = [{ text: 'Log book', done: false }, { text: 'Kiyas website', done: true }]
-  const r = L.suggestDone(list, 1, 'the log book page is written and committed')
-  expect(r.flagged).toBe('Log book')
-  expect(r.list[0]).toEqual({ text: 'Log book', done: false, suggested: 'the log book page is written and committed' })
-  expect(L.todoListText(r.list)).toBe('1. [ ] Log book (flagged, waiting for the user to review)\n2. [x] Kiyas website')
-  expect(L.suggestDone(list, 2, 'x').flagged).toBeUndefined() // already ticked
-  expect(L.suggestDone(list, 9, 'x').text).toContain('There is no item 9.')
-  expect(L.todoCmd(r.list, 'done 1').list[0]).toEqual({ text: 'Log book', done: true })
 })
 
 test('newer: compares versions by number, never as text', () => {
@@ -191,9 +173,12 @@ test('settings sizes: only a listed option counts, anything else is the default'
   expect(L.choiceValue(long, undefined)).toBe(100_000)
 })
 
-test('low effort only when it is the person\'s own setting; a "Sonnet high" answer is hard work, so it goes to Opus', () => {
-  expect(L.parseRoute('SONNET HIGH')).toMatchObject({ family: 'opus', effort: 'high' })
-  expect(L.parseRoute('SONNET MEDIUM')).toMatchObject({ family: 'sonnet', effort: 'medium' })
+test('overrides start with + (the app runs a message starting with ! as a shell command); ! still parses', () => {
+  expect(L.parsePrefix('+extra fix the race in the queue')).toEqual({ text: 'fix the race in the queue', force: '!extra' })
+  expect(L.parsePrefix('+Opus hi')).toEqual({ text: 'hi', force: '!opus' })
+  expect(L.parsePrefix('!sonnet hi')).toEqual({ text: 'hi', force: '!sonnet' })
+  expect(L.parsePrefix('1+1 is 2')).toEqual({ text: '1+1 is 2' })
+  expect(L.forced('!extra', L.routeFor('NORMAL'))).toMatchObject({ family: 'opus', effort: 'xhigh', reason: 'you asked: +extra' })
 })
 
 test('limit warning: once at 80%, again at 95%, never twice for one window, and fresh in the next window', () => {
@@ -279,4 +264,57 @@ test('idle stages: look around 30 s, play a minute, rest, play again, asleep at 
 test('the next activity is random but never the one just played', async () => {
   for (const r of [0, 0.3, 0.6, 0.999]) expect(L.pickAct('guitar', r)).not.toBe('guitar')
   expect(new Set([0, 0.3, 0.6, 0.999].map(r => L.pickAct(undefined, r))).size).toBe(4)
+})
+
+test('cost per message: the 5-hour move between typed messages, on and off apart; a new window, a long gap or a drop counts nothing', () => {
+  const r = (pct: number, at: number, side: L.Side = 'on', resetsAt = 'R1'): L.Reading => ({ pct, at, side, resetsAt })
+  let t = L.tallyCost(undefined, undefined, r(10, 0))
+  expect(t).toEqual(L.freshTally())
+  t = L.tallyCost(t, r(10, 0), r(11, 60_000))
+  t = L.tallyCost(t, r(11, 60_000, 'off'), r(13, 120_000, 'off'))
+  expect(t).toEqual({ on: { n: 1, sum: 1 }, off: { n: 1, sum: 2 } })
+  expect(L.tallyCost(t, r(13, 0), r(14, 31 * 60_000))).toEqual(t) // time away
+  expect(L.tallyCost(t, r(13, 0), r(1, 60_000, 'on', 'R2'))).toEqual(t) // a new window
+  expect(L.costLine(undefined)).toContain('Not measured yet')
+  expect(L.costLine({ on: { n: 4, sum: 2 }, off: { n: 0, sum: 0 } })).toBe('With Autopilot on: 0.50% of your 5-hour limit per message (4 messages). Turn Autopilot off for a few messages to compare.')
+  expect(L.costLine(t)).toBe('With Autopilot on: 1.00% of your 5-hour limit per message (1 message). With Autopilot off: 2.00% of your 5-hour limit per message (1 message).')
+})
+
+test('start texts wrapped in hook JSON are cut too; other JSON context stays', () => {
+  const sp = '<EXTREMELY_IMPORTANT>\nYou have superpowers.\n\nlong text\n</EXTREMELY_IMPORTANT>'
+  const only = JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: sp } }, null, 2)
+  expect(L.cutStartTexts(only)).toBe('')
+  const mixed = JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: `${sp}\nKeep this line.` } })
+  expect(JSON.parse(L.cutStartTexts(mixed)).hookSpecificOutput).toEqual({ hookEventName: 'SessionStart', additionalContext: 'Keep this line.' })
+  const other = JSON.stringify({ hookSpecificOutput: { additionalContext: 'graph map is here' } })
+  expect(L.cutStartTexts(other)).toBe(other)
+  expect(L.cutStartTexts('{ not json')).toBe('{ not json')
+})
+
+test('trimOutput: exact repeats and progress redraws collapse; unique lines, errors and short output stay', () => {
+  const filler = Array.from({ length: 60 }, (_, i) => `compiled module ${i}`)
+  const log = ['start', ...Array(300).fill('waiting for server...'), ...filler, 'ERROR: port in use', 'ERROR: port in use', 'ERROR: port in use', '10%\r50%\r100%', 'done'].join('\n')
+  const r = L.trimOutput(log)
+  expect(r.cut).toBe(299)
+  expect(r.text).toContain('waiting for server...\n… (the line above repeated 299 more times)')
+  for (const l of filler) expect(r.text).toContain(l) // every unique line kept
+  expect(r.text.split('ERROR: port in use').length - 1).toBe(3) // errors never collapsed
+  expect(r.text).toContain('\n100%\n') // a progress bar keeps its last state
+  expect(r.text).not.toContain('50%')
+  expect(L.trimOutput('a\na\na\na')).toEqual({ text: 'a\na\na\na', cut: 0 }) // short output untouched
+  const blank = ['x'.repeat(2100), '', '', '', '', 'end'].join('\n')
+  expect(L.trimOutput(blank).text).toBe(['x'.repeat(2100), '', 'end'].join('\n')) // blank runs shrink to one, with no note
+})
+
+test('trimOutput on Windows and colored output: CRLF lines keep their text, color codes go, two repeats stay', () => {
+  const crlf = [...Array(200).fill('Downloading...'), 'Build succeeded.'].join('\r\n')
+  const r = L.trimOutput(crlf)
+  expect(r.text).toBe('Downloading...\n… (the line above repeated 199 more times)\nBuild succeeded.')
+  const color = Array(150).fill('\x1b[32mok\x1b[0m test passed').join('\n')
+  expect(L.trimOutput(color).text).toBe('ok test passed\n… (the line above repeated 149 more times)')
+  const twice = ['y'.repeat(2100), 'same', 'same', 'end'].join('\n')
+  expect(L.trimOutput(twice).text).toBe(twice) // only runs of three or more collapse
+  expect(L.trimOutput('')).toEqual({ text: '', cut: 0 })
+  const warn = Array(100).fill('npm WARN deprecated left-pad@1.0.0').join('\n')
+  expect(L.trimOutput(warn).text).toBe(warn) // warnings are never collapsed
 })

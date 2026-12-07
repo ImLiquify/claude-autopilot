@@ -14,7 +14,6 @@ export type ApView = {
   now: number
   note?: string
   pose?: 'idle' | 'think' | 'work' | 'sleep' | 'guitar' | 'games' | 'rope' | 'juggle' // the mascot: looking around, thinking, typing, asleep, or playing (L.ACTS)
-  todoOpen?: boolean // the to-do card under the bar is expanded
   mini?: boolean // minimized: only the crab and the session ring show
   off?: boolean // the on/off switch: off, Autopilot leaves prompts, models and effort to the engine
   prefsOpen?: boolean // the settings card (⚙ beside ＋) is expanded
@@ -29,7 +28,7 @@ export type ApView = {
   addons?: Record<string, boolean> // add-ons by other authors: installed or not
   addonBusy?: string // the add-on being installed right now
   addonsAsk?: boolean // first run: offer to install the missing add-ons
-  ponytail?: boolean // the Ponytail plugin is on: Settings offers to turn it off
+  cost?: { on: { n: number; sum: number }; off: { n: number; sum: number } } // Settings: the 5-hour share each message took, Autopilot on and off
   clean?: ApClean // the Clean card: scan results, then turn off, then ask to delete
 }
 
@@ -39,10 +38,8 @@ export type ApClean = {
   stats?: { chats: number; start: number; long: number } // this month's chats: how many, the usual start-up size, how many went past 150k
 }
 
-export type ApTodo = { text: string; done: boolean; suggested?: string } // suggested: Claude's reason, awaiting review
-
 declare module 'claude-code' {
   interface PluginState {
-    autopilot: { view: ApView; todos: ApTodo[] }
+    autopilot: { view: ApView }
   }
 }

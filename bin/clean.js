@@ -5,6 +5,7 @@
 //   node clean.js restore           -> undoes every "off" still on record
 // An id is "plugin:<name@marketplace>" or "skill:<folder>".
 const fs = require('fs'), path = require('path'), os = require('os')
+const { linesOf } = require('./lines.js')
 const home = process.env.CLEAN_HOME || os.homedir()
 const root = path.join(home, '.claude')
 const DAY = 864e5, UNUSED_DAYS = 30, NEW_DAYS = 14
@@ -63,7 +64,7 @@ const usage = () => {
       if (now - t > UNUSED_DAYS * DAY) continue
       const main = !e.name.startsWith('agent-') && !p.includes(`${path.sep}subagents${path.sep}`)
       let start = 0, peak = 0
-      for (const line of fs.readFileSync(p, 'utf8').split('\n')) {
+      for (const line of linesOf(p)) {
         if (main && line.includes('"type":"assistant"') && line.includes('"usage"') && !line.includes('"isSidechain":true')) {
           const c = ctxOf(line)
           if (c > 0) { if (!start) start = c; if (c > peak) peak = c }

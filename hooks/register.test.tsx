@@ -8,7 +8,7 @@ const U = { input_tokens: 300, output_tokens: 2, cache_read_input_tokens: 0, cac
 const BAND = { component: 'AbovePrompt', props: { hasSurvey: false, isWorking: false, maxRows: 12, bodyColumns: 120, scroll: { offset: 0, bodyRows: 12 }, view: {} } as never } as const
 const USAGE = (five: number) => `{"five_hour":{"utilization":${five},"resets_at":"2026-10-19T04:30:00+00:00"},"seven_day":{"utilization":74,"resets_at":"2026-10-22T06:00:00+00:00"}}`
 
-type World = { turns?: number; seen?: { model: string; effort?: unknown }; tool: { result: string; text: string; isError: boolean }; ctx: number; answer: string; five: number; fetches: number; classified: number; down?: boolean; history: string[]; writes: string[]; commands: string[]; appended: string[]; submitted: string[]; graphRuns: string[]; cleanRuns: string[]; cleanOut: Record<string, unknown>; agents: string[]; hasGraph?: boolean; isRepo?: boolean; remote?: string; changelog?: string; handoffModel?: string; compactFocus?: string; store?: Record<string, unknown>; files: Record<string, string>; clock?: ReturnType<typeof mock.clock> }
+type World = { turns?: number; seen?: { model: string; effort?: unknown }; tool: { result: string; text: string; isError: boolean }; ctx: number; answer: string; five: number; fetches: number; classified: number; down?: boolean; history: string[]; writes: string[]; commands: string[]; appended: string[]; submitted: string[]; graphRuns: string[]; cleanRuns: string[]; cleanOut: Record<string, unknown>; agents: string[]; hasGraph?: boolean; isRepo?: boolean; remote?: string; changelog?: string; handoffModel?: string; compactFocus?: string; noClear?: boolean; cleanFail?: string; life?: string; store?: Record<string, unknown>; files: Record<string, string>; clock?: ReturnType<typeof mock.clock> }
 
 async function boot($: Engine, on: On, w: Partial<World> = {}) {
   const world: World = { tool: { result: 'ok', text: 'ok', isError: false }, ctx: 1000, answer: 'NORMAL', five: 76, fetches: 0, classified: 0, history: [], writes: [], commands: [], appended: [], submitted: [], graphRuns: [], cleanRuns: [], cleanOut: {}, agents: [], hasGraph: true, files: {}, ...w }
@@ -41,7 +41,7 @@ async function boot($: Engine, on: On, w: Partial<World> = {}) {
   on('session.id', () => ({ value: 'old-session' }) as never)
   on('fs.write', (_$, e) => (world.writes.push(e.path), (world.files[e.path] = String((e as { text?: unknown }).text ?? (e as { content?: unknown }).content ?? '')), { value: undefined }) as never)
   on('fs.read', (_$, e) => ({ value: world.files[e.path] ?? Object.entries(world.files).find(([k]) => k.startsWith('*') && e.path.replace(/\\/g, '/').endsWith(k.slice(1)))?.[1] ?? (/plugin\.json$/.test(e.path) ? '{"version":"0.14.1"}' : undefined) }) as never)
-  on('command.run', (_$, e) => (world.commands.push(e.command), { text: '' }) as never)
+  on('command.run', (_$, e) => { if (e.command === 'clear' && world.noClear) throw new Error('not here'); world.commands.push(e.command); return { text: '' } as never })
   on('session.compact', (_$, e) => (world.commands.push('compact'), (world.compactFocus = e.instructions), (world.ctx = 60_000), { messages: [{ role: 'user', text: 'summary', toolUses: [] }] }) as never)
   on('model.fork', () => (world.handoffModel = 'fork', { value: { isAnswered: true, text: 'TOPIC: Old login page\n## Done\n- built the login form', usage: U } }) as never)
   on('session.append', async (_$, e, next) => (world.appended.push(JSON.stringify(e.message)), next(e)))
@@ -52,6 +52,8 @@ async function boot($: Engine, on: On, w: Partial<World> = {}) {
     const clean = String(e.argv[1] ?? '').endsWith('clean.js')
     if (clean || e.argv[2] === 'uninstall') world.cleanRuns.push(e.argv.slice(clean ? 2 : 0).join(' '))
     else if (e.argv[0] !== 'node') world.graphRuns.push(`${e.argv.join(' ')} @ ${e.init?.cwd}`)
+    if (clean && world.cleanFail) return { value: { exitCode: 1, stdout: '', stderr: world.cleanFail } } as never
+    if (String(e.argv[1] ?? '').endsWith('lifetime.js')) return { value: { exitCode: world.life === undefined ? 1 : 0, stdout: world.life ?? '', stderr: '' } } as never
     return { value: { exitCode: 0, stdout: clean ? JSON.stringify(world.cleanOut[String(e.argv[2])] ?? {}) : '', stderr: '' } } as never
   })
   on('tool.call', () => world.tool as never)
@@ -91,9 +93,12 @@ test('a chat that starts on a routine job runs on Sonnet, and moves up when a la
   expect(await step($, 'max')).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
 })
 
-test('the check never picks xhigh: a HEAVY or XHIGH answer runs on Opus high (only !extra gets xhigh)', async ($, on) => {
-  await boot($, on, { answer: 'OPUS XHIGH SOLO' })
-  await say($, 'Build a frame-by-frame WebGL particle animation for the landing page hero')
+test('the check can pick xhigh, and Max effort caps it', async ($, on) => {
+  const w = await boot($, on, { answer: 'OPUS XHIGH SOLO' })
+  await say($, 'Design the sync protocol for offline edits with conflict resolution')
+  expect(await step($, 'max')).toEqual({ model: 'claude-opus-5-5', effort: 'xhigh' })
+  w.store!.maxEffort = 'high'
+  await say($, 'Now the same for the shared calendar')
   expect(await step($, 'max')).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
 })
 
@@ -156,13 +161,26 @@ test('on Opus a correction does not raise the effort: the check decides (look-an
   expect(await step($)).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
 })
 
-test('on Sonnet a correction still steps up (Sonnet high costs less than a wrong answer)', async ($, on) => {
-  const w = await boot($, on, { answer: 'SONNET MEDIUM SOLO' })
+test('a correction never steps up by itself: the check rates the corrected request', async ($, on) => {
+  const w = await boot($, on, { answer: 'SONNET MEDIUM SOLO SAME' })
   await say($, 'Add a date field to the form')
   expect(await step($, 'medium', 'claude-sonnet-5-5')).toEqual({ model: 'claude-sonnet-5-5', effort: 'medium' })
-  w.answer = 'SONNET MEDIUM SOLO RETRY'
-  await say($, 'that is wrong, the date field is missing')
-  expect(await step($, 'medium', 'claude-sonnet-5-5')).toEqual({ model: 'claude-sonnet-5-5', effort: 'high' })
+  await say($, 'that is wrong, this is not how I wanted it, the date field should be beside the name')
+  expect(await step($, 'medium', 'claude-sonnet-5-5')).toEqual({ model: 'claude-sonnet-5-5', effort: 'medium' })
+  await say($, 'still broken, does not work')
+  expect(await step($, 'medium', 'claude-sonnet-5-5')).toEqual({ model: 'claude-sonnet-5-5', effort: 'medium' })
+})
+
+test('a new task moves down to Sonnet in a short chat; within the same task the model stays', async ($, on) => {
+  const w = await boot($, on, { answer: 'OPUS MEDIUM SOLO' })
+  await say($, 'Redesign the pricing page so the plans compare clearly')
+  expect(await step($)).toEqual({ model: 'claude-opus-5-5', effort: 'medium' })
+  w.answer = 'SONNET LOW SOLO SAME'
+  await say($, 'make the heading a bit bigger')
+  expect((await step($)).model).toBe('claude-opus-5-5')
+  w.answer = 'SONNET LOW SOLO NEW'
+  await say($, 'What does the --force flag of git push do?')
+  expect(await step($)).toEqual({ model: 'claude-sonnet-5-5', effort: 'low' })
 })
 
 test('model lock: a long chat on Opus stays on Opus; effort still follows the task', async ($, on) => {
@@ -172,6 +190,32 @@ test('model lock: a long chat on Opus stays on Opus; effort still follows the ta
   w.answer = 'TRIVIAL'
   await say($, 'What does the README say about the install command?')
   expect(await step($)).toEqual({ model: 'claude-opus-5-5', effort: 'low' }) // a quick question runs at low, on the locked model
+})
+
+test('a new lighter task in a locked chat below the "different task" size stays on its model, with no shortening', async ($, on) => {
+  const w = await boot($, on, { answer: 'OPUS MEDIUM SOLO', ctx: 90_000, history: ['Redesign the pricing page'] })
+  await say($, 'Redesign the pricing page')
+  expect((await step($)).model).toBe('claude-opus-5-5')
+  w.answer = 'SONNET LOW SOLO NEW'
+  const r = await say($, 'Rename the variable cnt to count in utils.ts')
+  expect(r).not.toMatchObject({ drop: expect.anything() })
+  expect(w.commands).toEqual([])
+  expect(await step($)).toEqual({ model: 'claude-opus-5-5', effort: 'low' })
+})
+
+test('a new task in a locked Opus chat that only needs Sonnet: shortened in place, then runs on Sonnet', async ($, on) => {
+  const w = await boot($, on, { answer: 'OPUS MEDIUM SOLO', ctx: 125_000, history: ['Redesign the pricing page'] })
+  await say($, 'Redesign the pricing page')
+  expect((await step($)).model).toBe('claude-opus-5-5')
+  w.answer = 'SONNET LOW SOLO SAME'
+  await say($, 'make the heading a bit bigger')
+  expect((await step($)).model).toBe('claude-opus-5-5') // same task: the warm cache wins
+  w.answer = 'SONNET LOW SOLO NEW'
+  const r = await say($, 'Rename the variable cnt to count in utils.ts')
+  expect(r).toMatchObject({ drop: expect.stringContaining('new task') })
+  for (let i = 0; i < 50 && !w.submitted.includes('Rename the variable cnt to count in utils.ts'); i++) await w.clock!.advance(10)
+  expect(w.commands).toEqual(['compact'])
+  expect(await step($)).toEqual({ model: 'claude-sonnet-5-5', effort: 'low' })
 })
 
 test('model lock: a long Sonnet chat that needs Opus is shortened in place, then runs on Opus (no full cache re-write, no lost context)', async ($, on) => {
@@ -238,7 +282,55 @@ test('a new task in a long chat runs /compact with a short summary, never /clear
   for (let i = 0; i < 50 && !w.submitted.includes('Now write a CSV export for the reports screen'); i++) await w.clock!.advance(10)
   expect(w.commands).toEqual(['compact'])
   expect(w.compactFocus).toContain('new, unrelated task')
+  expect(w.compactFocus).toContain('run, built and tested') // a fresh start must not forget how to start the server or run the tests
   expect(w.writes.some(p => /handoffs/.test(p))).toBe(false)
+})
+
+test('Compact + Clear: a new task clears the chat and starts from a full handoff note, then the message continues', async ($, on) => {
+  const w = await boot($, on, { answer: 'NORMAL NEW', ctx: 150_000, history: ['Finish the login page validation messages', 'Use red text under each field, never a popup'], store: { shortenHow: 1 } })
+  w.tool = { result: 'ok', text: 'ok', isError: false }
+  await $.tool.call({ tool: 'Edit', file_path: 'C:/demo/login.tsx', old_string: 'a', new_string: 'b' } as never)
+  const r = await say($, 'Now write a CSV export for the reports screen')
+  expect(r).toMatchObject({ drop: expect.stringContaining('Starting fresh') })
+  for (let i = 0; i < 50 && !w.submitted.includes('Now write a CSV export for the reports screen'); i++) await w.clock!.advance(10)
+  expect(w.commands).toEqual(['clear'])
+  expect(w.handoffModel).toBe('fork') // the chat's own model writes it, reading the chat from cache
+  const note = w.appended.join('')
+  expect(note).toContain('built the login form') // the checklist the model filled in
+  expect(note).toContain('Use red text under each field, never a popup') // the user's own words, copied by the mod
+  expect(note).toContain('C:/demo/login.tsx') // every edited file
+  expect(note).toContain('claude --resume old-session') // where the whole old chat is saved
+  expect(w.writes.some(p => /handoffs[\\/].*old-login-page\.md$/.test(p))).toBe(true)
+})
+
+test('Compact + Clear: when the clear is refused, the chat is compacted instead and the message still continues', async ($, on) => {
+  const w = await boot($, on, { answer: 'NORMAL NEW', ctx: 150_000, history: ['Finish the login page validation messages'], store: { shortenHow: 1 }, noClear: true })
+  await say($, 'Now write a CSV export for the reports screen')
+  for (let i = 0; i < 50 && !w.submitted.includes('Now write a CSV export for the reports screen'); i++) await w.clock!.advance(10)
+  expect(w.commands).toEqual(['compact'])
+  expect(w.submitted).toContain('Now write a CSV export for the reports screen')
+})
+
+test('Compact + Clear: a long chat on the same task is still only compacted', async ($, on) => {
+  const w = await boot($, on, { answer: 'NORMAL SAME', ctx: 210_000, history: ['Finish the login page validation messages'], store: { shortenHow: 1, longAt: 100_000 } })
+  await say($, 'also make the error text a bit bigger')
+  for (let i = 0; i < 50 && w.commands.length === 0; i++) await w.clock!.advance(10)
+  expect(w.commands).not.toContain('clear')
+})
+
+test('trim: with the setting on, a noisy command reaches Claude collapsed; off (the default), untouched; helpers never', async ($, on) => {
+  const noisy = ['npm install', ...Array(400).fill('fetching packages...'), 'ERROR: missing peer dep', 'added 120 packages'].join('\n')
+  const w = await boot($, on, { store: { trim: 'on' } })
+  w.tool = { result: { stdout: noisy, stderr: '', interrupted: false }, text: noisy, isError: false } as never
+  const r = await $.tool.call({ tool: 'Bash', command: 'npm install' } as never) as { result: { stdout: string } }
+  expect(r.result.stdout.split('\n').length).toBeLessThan(10)
+  expect(r.result.stdout).toContain('repeated 399 more times')
+  expect(r.result.stdout).toContain('ERROR: missing peer dep')
+  const sub = await $.tool.call({ tool: 'Bash', command: 'npm install', agentId: 'a1' } as never) as { result: { stdout: string } }
+  expect(sub.result.stdout).toBe(noisy)
+  w.store!.trim = undefined
+  const off = await $.tool.call({ tool: 'Bash', command: 'npm install' } as never) as { result: { stdout: string } }
+  expect(off.result.stdout).toBe(noisy)
 })
 
 test('fresh start stays off for short chats, same-task messages and /fresh off', async ($, on) => {
@@ -305,7 +397,7 @@ test('graphify: nothing runs when the project already has its graph', async ($, 
   expect(w.graphRuns).toEqual([])
 })
 
-test('usage is shared across chats: the highest reading in the window wins, a stale lower one never replaces it', async ($, on) => {
+test('usage is shared across chats: a higher figure from another chat shows, and a newer endpoint read wins even when lower (a usage reset)', async ($, on) => {
   const w = await boot($, on) // this chat's endpoint read: 76%
   await w.clock!.advance(5_000)
   const file = Object.keys(w.files).find(p => /usage\.json$/.test(p))!
@@ -313,15 +405,16 @@ test('usage is shared across chats: the highest reading in the window wins, a st
   // another chat spent more and read the endpoint 20 s after this one
   const t0 = Date.parse('2026-10-19T02:00:00Z')
   await w.clock!.advance(15_000)
-  w.files[file] = JSON.stringify({ five: { pct: 90, resetsAt: '2026-10-19T04:30:00+00:00', at: t0 + 20_000 }, polledAt: t0 + 20_000 })
-  w.five = 70 // a lagging figure: lower than what the other chat saw
+  w.files[file] = JSON.stringify({ five: { pct: 90, resetsAt: '2026-10-19T04:30:00+00:00', at: t0 + 20_000, api: true }, polledAt: t0 + 20_000 })
+  w.five = 3 // then the limit was reset: the endpoint now answers 3
   const before = w.fetches
   await w.clock!.advance(10_000) // 30 s since this chat's read, 10 s since the other's: no read needed
   expect(w.fetches).toBe(before)
-  await w.clock!.advance(25_000) // now due: the endpoint answers 70, the shared 90 stands
+  await w.clock!.advance(25_000) // now due: the endpoint answers 3 and replaces the shared 90
   expect(w.fetches).toBe(before + 1)
-  expect(JSON.parse(w.files[file]!).five.pct).toBe(90)
-  expect(JSON.parse(w.files[file]!).five.at).toBe(t0 + 20_000) // its read time is kept, so the banner can say how old it is
+  const five = JSON.parse(w.files[file]!).five
+  expect(five.pct).toBe(3)
+  expect(five.at).toBeGreaterThan(t0 + 20_000)
 })
 
 test('an expensive chat waits for a new task: a correction stays, the next new task moves', async ($, on) => {
@@ -446,39 +539,6 @@ test('coding team: three agent types are registered and /team hands the goal to 
   expect(w.submitted.at(-1)).toContain('add a CSV export')
 })
 
-test('to-dos: a card under the bar, opened with a click; a tick saves for every chat', async ($, on) => {
-  const w = await boot($, on, { store: {} })
-  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
-  expect((await ui.find({ type: 'Button', key: 'todo-bar' } as never))?.props.label).toBe('▸  To-Do List') // shown empty, so ＋ is always there
-  expect(await ui.find({ type: 'Button', key: 'todo-add' } as never)).toBeDefined()
-  await $.command.run({ command: 'todo', args: 'reply to Sam' } as never)
-  expect((await ui.find({ type: 'Button', key: 'todo-bar' } as never))?.props.label).toBe('▸  To-Do List · 1 left')
-  expect(await ui.find({ type: 'Button', key: 't0' } as never)).toBeUndefined() // collapsed
-  await ui.press({ key: 'todo-bar' } as never)
-  expect((await ui.find({ type: 'Button', key: 'todo-bar' } as never))?.props.label).toBe('▾  To-Do List')
-  await ui.press({ key: 't0' } as never)
-  expect((await ui.find({ type: 'Button', key: 't0' } as never))?.props.label).toBe('●')
-  expect((await ui.find({ type: 'Text', text: /reply to Sam/ } as never))?.props.strikethrough).toBe(true)
-  expect(w.store!.todos).toEqual([{ text: 'reply to Sam', done: true }])
-  w.store!.todos = [{ text: 'reply to Sam', done: true }, { text: 'added in another chat', done: false }]
-  await w.clock!.advance(5_000) // the 5 s tick picks up another chat's change
-  expect((await ui.find({ type: 'Button', key: 't1' } as never))?.props.label).toBe('○')
-  await ui.unmount()
-})
-
-test('Claude flags a to-do as done: the card opens with a dot and a reason, the person ticks it or says not yet', async ($, on) => {
-  const w = await boot($, on, { store: { todos: [{ text: 'Log book', done: false }] } })
-  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
-  const listed = await $.tool.call({ tool: 'mcp__autopilot__todo', action: 'list' } as never)
-  expect(JSON.stringify(listed)).toContain('1. [ ] Log book')
-  await $.tool.call({ tool: 'mcp__autopilot__todo', action: 'suggest_done', item: 1, why: 'the log book page is committed' } as never)
-  expect(w.store!.todos).toEqual([{ text: 'Log book', done: false, suggested: 'the log book page is committed' }])
-  expect(await ui.find({ type: 'Button', key: 'n0' } as never)).toBeDefined() // open, with Not yet
-  await ui.press({ key: 'n0' } as never)
-  expect(w.store!.todos).toEqual([{ text: 'Log book', done: false }])
-  await ui.unmount()
-})
-
 test('the gear shows the effort buttons in the same row, with no drawing swapped in; picking one closes them', async ($, on) => {
   const w = await boot($, on, { store: {} })
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
@@ -557,6 +617,22 @@ test('ask first: a card waits; Keep going sends the message here, nothing is com
   expect(w.submitted).toContain('Now write a CSV export for the reports screen')
   expect(w.commands).toEqual([])
   expect(await ui.find({ type: 'Button', key: 'keep' } as never)).toBeUndefined()
+  await ui.unmount()
+})
+
+test('ask first on a move down: Keep going here stays on the chat model, and the bar shows that model', async ($, on) => {
+  const w = await boot($, on, { store: { ask: 'on' }, answer: 'OPUS MEDIUM SOLO', ctx: 150_000, history: ['Redesign the pricing page'] })
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  await say($, 'Redesign the pricing page')
+  expect((await step($)).model).toBe('claude-opus-5-5')
+  w.answer = 'SONNET LOW SOLO NEW'
+  const r = await say($, 'What does the --force flag of git push do?')
+  expect(r).toMatchObject({ drop: expect.stringContaining('suggests shortening') })
+  await w.clock!.advance(1000)
+  await ui.press({ key: 'keep' } as never)
+  await w.clock!.advance(100)
+  expect(w.commands).toEqual([])
+  expect(await step($)).toEqual({ model: 'claude-opus-5-5', effort: 'low' })
   await ui.unmount()
 })
 
@@ -731,18 +807,6 @@ test('add-ons: graphify is offered once at first run and installed only on a pre
   await ui.unmount()
 })
 
-test('Ponytail turned on shows a Turn off row that disables it only on a press', async ($, on) => {
-  const w = await boot($, on, {})
-  w.files['*/.claude/settings.json'] = '{"enabledPlugins":{"ponytail@ponytail": true}}'
-  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
-  await ui.press({ key: 'prefs' } as never)
-  for (let i = 0; i < 5; i++) await w.clock!.advance(10)
-  expect(w.graphRuns.some(r => r.includes('ponytail'))).toBe(false)
-  await ui.press({ key: 'ponytail-off' } as never)
-  expect(w.graphRuns.some(r => r.startsWith('claude plugin disable ponytail@ponytail'))).toBe(true)
-  await ui.unmount()
-})
-
 const compose = async ($: Engine, _on: On) => {
   return ((await $.prompt.compose({ model: 'claude-opus-5-5', promptModel: 'claude-opus-5-5', surfaces: [], tools: [], outputStyle: null, traits: [] } as never)) as { sections: { id: string; text: string; scope: string }[] }).sections
 }
@@ -777,6 +841,7 @@ test('a long chat is shortened when the turn ends, with nothing re-sent; a chat 
   await endTurn($, w)
   expect(w.commands).toEqual(['compact'])
   expect(w.compactFocus).toContain('Keep everything')
+  expect(w.compactFocus).toContain('run, built and tested')
   expect(w.submitted).toEqual([])
   w.ctx = 200_000 // the summary did not help
   await endTurn($, w)
@@ -894,8 +959,14 @@ const helperRun = async ($: Engine, type: string, steps: number, usage: object) 
   await $.turn.complete({ turnId: 'h1', agentId: 'a1', reason: 'answer', answer: 'done', durationMs: 1, isAborted: false, usage: { ...usage, model: 'claude-sonnet-5-5' } } as never)
 }
 
-test('hand-off: a long job in a big chat gets the helper note; a normal message, a small Opus-helper job and a message with files do not', async ($, on) => {
+test('hand-off is off by default: a long job stays in the chat until Settings turns it on', async ($, on) => {
   const w = await boot($, on, { answer: 'OPUS HIGH WORKER', ctx: 140_000 })
+  await say($, 'Rename every component file in src to kebab-case and fix all the imports')
+  expect(w.submitted.at(-1) ?? '').not.toContain(L.HAND_MARK)
+})
+
+test('hand-off: a long job in a big chat gets the helper note; a normal message, a small Opus-helper job and a message with files do not', async ($, on) => {
+  const w = await boot($, on, { answer: 'OPUS HIGH WORKER', ctx: 140_000, store: { hand: 'on' } })
   for (let i = 0; i < 20 && w.agents.length < 5; i++) await w.clock!.advance(10)
   expect(w.agents).toEqual(['builder', 'tester', 'reviewer', 'worker', 'expert'])
   await say($, 'Rename every component file in src to kebab-case and fix all the imports')
@@ -912,7 +983,7 @@ test('hand-off: a long job in a big chat gets the helper note; a normal message,
 })
 
 test('hand-off: a small chat hands off to the cheaper worker only, and the setting turns it off', async ($, on) => {
-  const w = await boot($, on, { answer: 'OPUS HIGH EXPERT', ctx: 50_000 })
+  const w = await boot($, on, { answer: 'OPUS HIGH EXPERT', ctx: 50_000, store: { hand: 'on' } })
   await say($, 'Audit the whole billing project for security problems and report')
   expect(w.submitted.at(-1)).not.toContain(L.HAND_MARK) // same model, small chat: nothing to save
   w.answer = 'OPUS HIGH WORKER'
@@ -924,7 +995,7 @@ test('hand-off: a small chat hands off to the cheaper worker only, and the setti
 })
 
 test('hand-off: each helper is measured against doing the work in the chat, and five losing ones pause hand-offs', async ($, on) => {
-  const w = await boot($, on, { answer: 'OPUS HIGH WORKER', ctx: 140_000 })
+  const w = await boot($, on, { answer: 'OPUS HIGH WORKER', ctx: 140_000, store: { hand: 'on' } })
   await say($, 'Rename every component file in src to kebab-case and fix all the imports')
   await step($)
   await helperRun($, 'autopilot:worker', 30, handUse)
@@ -940,7 +1011,7 @@ test('hand-off: each helper is measured against doing the work in the chat, and 
 })
 
 test('/delegate hands the job to the chat with the helper note, once', async ($, on) => {
-  const w = await boot($, on, { answer: 'OPUS HIGH WORKER', ctx: 140_000 })
+  const w = await boot($, on, { answer: 'OPUS HIGH WORKER', ctx: 140_000, store: { hand: 'on' } })
   const r = await $.command.run({ command: 'delegate', args: 'sort the downloads folder by file type' } as never)
   expect((r as { text?: string }).text).toBe('Handing off: sort the downloads folder by file type')
   await w.clock!.advance(400)
@@ -965,4 +1036,141 @@ test('a bare "yes, go ahead" keeps the last pick without asking the check again'
   await say($, 'yes, go ahead')
   expect(w.classified).toBe(asked)
   expect(await step($)).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
+})
+
+// ---------- Every corner: commands, the Clean error text, the lock size, the handoff note's limits, the lifetime count
+const cmd = async ($: Engine, command: string, args = '') => String(((await $.command.run({ command, args, origin: { kind: 'composer' } } as never)) as { text?: string }).text ?? '')
+
+test('/route: a wrong word shows the mode; opus and sonnet pin the model with no check; auto checks again', async ($, on) => {
+  const w = await boot($, on, { answer: 'SONNET MEDIUM' })
+  expect(await cmd($, 'route', 'fast')).toContain('Routing is "auto"')
+  expect(await cmd($, 'route', 'OPUS')).toBe('Autopilot routing: opus.')
+  await say($, 'Add a dark mode toggle to the settings page please')
+  expect((await step($, 'max')).model).toBe('claude-opus-5-5')
+  expect(w.classified).toBe(0)
+  await cmd($, 'route', 'sonnet')
+  await say($, 'Write tests for every endpoint in the users module please')
+  expect((await step($, 'max')).model).toBe('claude-sonnet-5-5')
+  expect(w.classified).toBe(0)
+  expect(w.store!.mode).toBe('sonnet') // kept for every chat
+  await cmd($, 'route', 'auto')
+  await say($, 'Write tests for every endpoint in the orders module please')
+  expect(w.classified).toBe(1)
+  expect(await cmd($, 'route', '')).toContain('Routing is "auto"')
+})
+
+test('/fresh: no word shows the state; off sets the new-task size to Never, on puts the default back', async ($, on) => {
+  const w = await boot($, on)
+  expect(await cmd($, 'fresh')).toContain('Shortening on a new task is on')
+  expect(await cmd($, 'fresh', 'off')).toContain('Off')
+  expect(w.store!.freshAt).toBe(0)
+  expect(await cmd($, 'fresh')).toContain('is off')
+  expect(await cmd($, 'fresh', 'on')).toContain('60k')
+  expect(w.store!.freshAt).toBe(60_000)
+})
+
+test('/why with the routing log off says how to turn it on; /delegate and /team with no job ask for one and send nothing', async ($, on) => {
+  const w = await boot($, on, { store: { log: 'off' } })
+  expect(await cmd($, 'why')).toContain('The routing log is off')
+  expect(await cmd($, 'delegate', '  ')).toContain('Give the helper a job')
+  expect(await cmd($, 'team')).toContain('Give the team a goal')
+  await w.clock!.advance(1000)
+  expect(w.submitted).toEqual([])
+})
+
+test('/team and /delegate send the job to the chat once, after the command returns', async ($, on) => {
+  const w = await boot($, on)
+  expect(await cmd($, 'team', 'add a CSV export')).toBe('Coding team started on: add a CSV export')
+  await w.clock!.advance(1000)
+  expect(w.submitted.length).toBe(1)
+  expect(w.submitted[0]).toContain('add a CSV export')
+})
+
+test('Clean: a failed scan shows why, and names node only when node is missing', async ($, on) => {
+  const w = await boot($, on, { store: {}, cleanFail: 'Cannot create a string longer than 0x1fffffe8 characters' })
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  await ui.press({ key: 'prefs' } as never)
+  await ui.press({ key: 'clean-b' } as never)
+  const msg = (await ui.find({ type: 'Text', text: /The scan did not run/ } as never))?.text ?? ''
+  expect(msg).toContain('The scan did not run: Cannot create a string')
+  expect(msg).not.toContain('node')
+  w.cleanFail = 'spawn node ENOENT'
+  await ui.press({ key: 'ok' } as never)
+  await ui.press({ key: 'clean-b' } as never)
+  expect((await ui.find({ type: 'Text', text: /The scan did not run/ } as never))?.text).toContain('It needs node on your PATH')
+})
+
+test('/clean restore reports a failed undo', async ($, on) => {
+  await boot($, on, { store: {}, cleanFail: 'settings.json could not be read' })
+  expect(await cmd($, 'clean', 'restore')).toBe('Restore failed: settings.json could not be read')
+})
+
+test('lock size: set to Long, 60k of chat on Opus still moves down for a lighter new task', async ($, on) => {
+  const w = await boot($, on, { answer: 'OPUS HIGH', store: { lockAt: 100_000, freshAt: 0 } })
+  await say($, 'Plan the move of the billing service to the new queue')
+  expect((await step($, 'max')).model).toBe('claude-opus-5-5')
+  w.ctx = 105_000 // 60k of chat above the usual 45k start
+  w.answer = 'SONNET MEDIUM NEW'
+  await say($, 'Now rename the README headings to sentence case')
+  expect((await step($, 'max')).model).toBe('claude-sonnet-5-5')
+})
+
+test('lock size: Short (the default), the same 60k of Opus chat stays on Opus', async ($, on) => {
+  const w = await boot($, on, { answer: 'OPUS HIGH', store: { freshAt: 0 } })
+  await say($, 'Plan the move of the billing service to the new queue')
+  await step($, 'max')
+  w.ctx = 105_000 // 60k of chat above the usual 45k start
+  w.answer = 'SONNET MEDIUM NEW'
+  await say($, 'Now rename the README headings to sentence case')
+  expect((await step($, 'max')).model).toBe('claude-opus-5-5')
+})
+
+test('handoff note: newest messages first past the cap, a lone huge message is cut not dropped, summaries are not "typed"', async ($, on) => {
+  const big = (c: string) => c.repeat(5000)
+  const history = ['This session is being continued from a previous conversation. Summary here.', 'first ask ' + big('a'), 'second ask ' + big('b'), 'third ask ' + big('c')]
+  const w = await boot($, on, { answer: 'NORMAL NEW', ctx: 150_000, history, store: { shortenHow: 1 } })
+  await say($, 'Now write a CSV export for the reports screen')
+  for (let i = 0; i < 50 && !w.submitted.includes('Now write a CSV export for the reports screen'); i++) await w.clock!.advance(10)
+  const note = w.appended.join('')
+  expect(note).not.toContain('Summary here')
+  expect(note).toContain('second ask')
+  expect(note).toContain('third ask')
+  expect(note).not.toContain('first ask')
+  expect(note).toContain('the first 1 left out for length')
+})
+
+test('handoff note: one message longer than the cap keeps its start', async ($, on) => {
+  const w = await boot($, on, { answer: 'NORMAL NEW', ctx: 150_000, history: ['huge paste ' + 'x'.repeat(20_000)], store: { shortenHow: 1 } })
+  await say($, 'Now write a CSV export for the reports screen')
+  for (let i = 0; i < 50 && !w.submitted.includes('Now write a CSV export for the reports screen'); i++) await w.clock!.advance(10)
+  const note = w.appended.join('')
+  expect(note).toContain('huge paste')
+  expect(note).toContain('(cut for length)')
+})
+
+test('Compact + Clear off (the default): a new task in a long chat is compacted, never cleared', async ($, on) => {
+  const w = await boot($, on, { answer: 'NORMAL NEW', ctx: 150_000, history: ['Finish the login page validation messages'] })
+  await say($, 'Now write a CSV export for the reports screen')
+  for (let i = 0; i < 50 && !w.submitted.includes('Now write a CSV export for the reports screen'); i++) await w.clock!.advance(10)
+  expect(w.commands).toEqual(['compact'])
+  expect(w.handoffModel).toBeUndefined()
+})
+
+test('Compact + Clear: a message with an image is never cleared away', async ($, on) => {
+  const w = await boot($, on, { answer: 'NORMAL NEW', ctx: 150_000, history: ['Finish the login page'], store: { shortenHow: 1 } })
+  await $.prompt.submit({ text: 'Make the reports screen look like this', origin: { kind: 'composer' }, wait: false, attachments: [{ type: 'image', mediaType: 'image/png' }] } as never)
+  await w.clock!.advance(500)
+  expect(w.commands).not.toContain('clear')
+})
+
+test('lifetime tokens: a number is shown; empty or failed output keeps the old figure', async ($, on) => {
+  const w = await boot($, on, { life: '15308487082' })
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  await $.turn.complete({ turnId: 't1', reason: 'answer', answer: 'done', durationMs: 1, isAborted: false, usage: { ...U, model: 'claude-sonnet-5-5' } } as never)
+  await w.clock!.advance(100)
+  expect(JSON.stringify(await ui.drawn())).toContain('15.3B')
+  w.life = ''
+  await $.turn.complete({ turnId: 't2', reason: 'answer', answer: 'done', durationMs: 1, isAborted: false, usage: { ...U, model: 'claude-sonnet-5-5' } } as never)
+  await w.clock!.advance(100)
+  expect(JSON.stringify(await ui.drawn())).toContain('15.3B')
 })

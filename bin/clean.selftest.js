@@ -14,8 +14,8 @@ const inst = n => [{ installPath: path.join(c, 'plugins', 'cache', n, '1.0'), in
 put(path.join(c, 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: { 'used@m': inst('used'), 'idle@m': inst('idle') } }))
 skill(path.join(c, 'plugins', 'cache', 'used', '1.0', 'skills', 'u'), 'u')
 skill(path.join(c, 'plugins', 'cache', 'idle', '1.0', 'skills', 'dup'), 'dup')
-for (const n of ['mine', 'stale', 'dup', 'fresh']) skill(path.join(c, 'skills', n), n)
-for (const n of ['mine', 'stale', 'dup']) fs.utimesSync(path.join(c, 'skills', n), old, old)
+for (const n of ['mine', 'stale', 'dup', 'fresh', 'late']) skill(path.join(c, 'skills', n), n)
+for (const n of ['mine', 'stale', 'dup', 'late']) fs.utimesSync(path.join(c, 'skills', n), old, old)
 put(path.join(c, 'CLAUDE.md'), 'Use ~/.claude/skills/missing/SKILL.md first.\n@~/nowhere.md\n')
 // used@m's skill and the "mine" skill were used 2 days ago; "stale" only 40 days ago (outside the window).
 const at = d => new Date(now - d * DAY).toISOString()
@@ -26,6 +26,8 @@ put(path.join(c, 'projects', 'p', 'a.jsonl'), [
   `{"type":"assistant","timestamp":"${at(2)}","message":{"content":[{"type":"tool_use","name":"mcp__busy__go"}],"usage":{"input_tokens":5,"cache_creation_input_tokens":60000,"cache_read_input_tokens":0}}}`,
   `{"type":"assistant","timestamp":"${at(2)}","message":{"usage":{"input_tokens":5,"cache_creation_input_tokens":1000,"cache_read_input_tokens":159000}}}`,
 ].join('\n'))
+// A log is read in pieces (one over 512 MB broke a whole-file read): a 6 MB line, then a use that must still count.
+put(path.join(c, 'projects', 'p', 'big.jsonl'), `{"pad":"${'x'.repeat(6 << 20)}"}\n{"timestamp":"${at(2)}","message":{"content":"<command-name>/late</command-name>"}}\n`)
 
 const run = (...a) => JSON.parse(execFileSync('node', [path.join(__dirname, 'clean.js'), ...a], { env: { ...process.env, CLEAN_HOME: home, CLEAN_NOW: String(now) } }).toString())
 const s = run('scan')
@@ -33,6 +35,7 @@ const by = Object.fromEntries(s.items.map(i => [i.id, i]))
 assert.deepStrictEqual(Object.keys(by).sort(), ['plugin:gone@m', 'plugin:idle@m', 'skill:dup', 'skill:stale'])
 assert.match(by['plugin:gone@m'].reason, /broken/)
 assert.match(by['skill:dup'].reason, /duplicate/)
+assert.ok(!by['skill:late'], 'a use after a 6 MB line counts')
 assert.ok(!by['skill:fresh'] && !by['skill:mine'] && !by['plugin:used@m'], 'new and used ones stay')
 assert.ok(s.notes.some(n => /missing skill/.test(n)), 'CLAUDE.md names a missing skill')
 assert.ok(s.notes.some(n => /imports .*nowhere\.md, which does not exist/.test(n)), 'a missing @import')

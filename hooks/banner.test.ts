@@ -47,8 +47,8 @@ test('idle: the eyes look left and right, then blink; asleep: eyes shut and thre
 
 test('the desktop card is two pieces, so a narrow column stacks them', async () => {
   const [chip, usage] = bannerSvg({ title: 'Opus · low', sub: 'x', locked: false, extra: false }, { label: 'S', pct: 1, sub: '' }, { label: 'W', pct: 5, sub: '' }, 't')
-  expect(chip).toContain('width="318"')
-  expect(usage).toContain('width="412"')
+  expect(chip).toContain('width="361"') // one width, so a narrow column stacks them evenly
+  expect(usage).toContain('width="361"')
 })
 
 test('the desktop card draws the model, both rings with resets, the lock and dark mode', async () => {

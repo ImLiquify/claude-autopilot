@@ -254,15 +254,16 @@ const lockIcon = (x: number, y: number) => `<g transform="translate(${x} ${y})" 
 // One usage row on a baseline: label, a thin bar, the percent right-aligned in tabular digits, then when it resets.
 const bar = (y: number, m: Meter) => {
   const p = Math.max(0, Math.min(100, m.pct ?? 0))
-  const fill = m.pct === undefined || p === 0 ? '' : `<rect x="432" y="${y - 8}" width="${Math.max(6, p).toFixed(1)}" height="6" rx="3" fill="${tone(p)}"/>`
-  return `<text class="t2" x="334" y="${y}" font-size="12" font-weight="500" ${FONT}>${esc(m.label)}</text>
-<rect class="trkf" x="432" y="${y - 8}" width="100" height="6" rx="3"/>${fill}
-<text class="t1 num" x="574" y="${y}" text-anchor="end" font-size="12.5" font-weight="600" ${FONT}>${m.pct === undefined ? '…' : `${Math.round(p)}%`}</text>
-<text class="t2 num" x="586" y="${y}" font-size="11.5" ${FONT}>${esc(clip(m.sub, 22))}</text>`
+  const fill = m.pct === undefined || p === 0 ? '' : `<rect x="108" y="${y - 8}" width="${Math.max(6, p).toFixed(1)}" height="6" rx="3" fill="${tone(p)}"/>`
+  return `<text class="t2" x="16" y="${y}" font-size="12" font-weight="500" ${FONT}>${esc(clip(m.label, 15))}</text>
+<rect class="trkf" x="108" y="${y - 8}" width="100" height="6" rx="3"/>${fill}
+<text class="t1 num" x="246" y="${y}" text-anchor="end" font-size="12.5" font-weight="600" ${FONT}>${m.pct === undefined ? '…' : `${Math.round(p)}%`}</text>
+<text class="t2 num" x="256" y="${y}" font-size="11.5" ${FONT}>${esc(clip(m.sub, 18))}</text>`
 }
 
-// Two cards, not one: the row wraps, so a narrow chat column (a side panel open, the VS Code sidebar) stacks them instead of cutting one off.
-const CHIP_W = 318
+// Two cards of one width, not one: the row wraps, so a narrow chat column (a side panel open, the VS Code sidebar) stacks
+// them as an even column instead of cutting one off, and below one card's width both shrink alike.
+const CARD_W = (W - 8) / 2
 const card = (w: number, body: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${H}" viewBox="0 0 ${w} ${H}">${STYLE}
 <rect class="card" x="0.5" y="0.5" width="${w - 1}" height="${H - 1}" rx="14"/>
 ${body}
@@ -274,12 +275,12 @@ export const bannerSvg = (chip: Chip, session: Meter, week: Meter, tokens: strin
   const extra = chip.extra ? `<rect x="${96 + titleW + 10}" y="19" width="76" height="18" rx="9" fill="#d97757" opacity=".14"/>
 <text x="${96 + titleW + 48}" y="31.5" text-anchor="middle" font-size="11" font-weight="600" fill="#c2643f" ${FONT}>Extra effort</text>` : ''
   return [
-    card(CHIP_W, `${robot(12, 24 - TOP * 4, pose, 4)}
+    card(CARD_W, `${robot(12, 24 - TOP * 4, pose, 4)}
 <text class="t1" x="96" y="32" font-size="15" font-weight="600" letter-spacing="-0.15" ${FONT}>${esc(clip(chip.title, 20))}</text>${extra}
 ${sub}`),
-    card(W - CHIP_W, `<g transform="translate(${-CHIP_W} 0)">${bar(24, session)}
+    card(CARD_W, `${bar(24, session)}
 ${bar(42, week)}
-<text class="t2 num" x="334" y="60" font-size="11.5" ${FONT}>${esc(clip(tokens, 60))}</text></g>`),
+<text class="t2 num" x="16" y="60" font-size="11.5" ${FONT}>${esc(clip(tokens, 52))}</text>`),
   ]
 }
 

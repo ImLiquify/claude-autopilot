@@ -2,6 +2,41 @@
 
 Each version's changes, newest first. Autopilot shows the lines under every version newer than yours when it tells you an update is out ("What's new"). Every version is also a [release](https://github.com/ImLiquify/claude-autopilot/releases) with one-click installers, so you can go back to any of them.
 
+## 0.27.1 (2026-12-07)
+- Clean up works with very long chats: a chat log over 512 MB stopped the scan with "Cannot create a string longer than…". Logs are now read in pieces, so any size works, and a full scan takes a few seconds.
+- The lifetime token count on the bar works again with very long chats too, and on a new install that has no usage history yet.
+- A failed scan names node only when node is actually missing.
+- The handoff note for Compact + Clear keeps the start of one very long message instead of leaving all your messages out, and no longer counts an earlier summary as something you typed.
+
+## 0.27.0 (2026-12-07)
+- New in Settings, "How to shorten a chat": Compact only (as before, the default) or Compact + Clear. With Compact + Clear, switching to a new task in a long chat clears it and starts fresh from a full handoff note, so each message costs less and Claude stays focused. The note has three layers so nothing is missed: a checklist the chat's own model fills in (goal, your requests and preferences, decisions, files changed, how to run and test, what failed, the next step); every message you typed, copied word for word, and every file Claude edited; and how to reopen the old chat. A long chat on the same task is still only compacted. If the app refuses the clear, the chat is compacted instead.
+- Every summary now keeps how your project is run, built and tested (the exact commands, and the environment such as a venv), so Claude does not forget how to start your server after a chat is shortened.
+- New in Settings, off by default: "Trim repeated lines in command output". When a command prints the same line many times, or a progress bar, Claude reads one copy and how many times it repeated. Unique lines and errors are always kept.
+
+## 0.26.5 (2026-12-07)
+- The usage bar follows a usage reset: a newer reading from Anthropic's usage endpoint now wins even when it is lower, so the bar drops right away instead of holding the old higher figure until the window ends. A chat's own figure can still only raise it.
+- A narrow chat column looks tidy: the two cards are one width, so they stack as an even column and shrink alike, and the minimized bar keeps the meters and Expand right-aligned when they wrap to a second line.
+
+## 0.26.4 (2026-12-06)
+- Superpowers' start-up text is held back when it arrives wrapped in JSON too: before, that form slipped past "Plugins only when asked" and added about 900 tokens to every new chat and every shortened one.
+- The check was tested on 61 real-style messages and tuned: a bug described by its symptom ("it shows undefined", "the page is blank") goes to Opus at high; anything with payments gets Extra high; rewording text ("make it shorter", "more casual") stays on Opus; a whole game or app in one go goes to Opus; a big life or business decision gets high; repeating a small edit elsewhere stays low; reviewing one module stays in your chat.
+- A new lighter task in a chat that is long enough to lock its model, but below "Shorten the chat when I switch to a different task", stays on its model, and that setting's Never is respected.
+- "Keep going here" on a move down keeps the chat's model, and the bar shows it.
+- Two chats open at once no longer count the same usage twice in the cost line.
+- The check picks the effort on its own scale, low to Extra high, on Sonnet and on Opus alike, by how much thinking the request needs. Your Max effort setting is the ceiling.
+- Overrides start with `+` now (`+opus`, `+sonnet`, `+high`, `+extra`): the app runs a message that starts with `!` as a terminal command, so the old ones never reached Autopilot.
+- A new task can move down to Sonnet: straight away in a short chat, and after shortening in a longer one. Within one task the model stays, since a switch makes the new model re-read the whole chat.
+- "That's not what I meant" no longer raises the model or effort: a correction is you explaining, so the check rates the corrected request. A report that something still does not work (an error, a crash, "still broken") is still treated as a hard bug and goes to Opus at high or Extra high. Only a command failing twice, or Claude re-editing the same spot, steps up.
+- When a long chat is shortened, the summary is written as a handoff note: besides your requests, decisions and files, it now keeps what was tried and did not work, and the exact next step, so Claude picks up like a fresh chat with a good brief instead of repeating failed fixes.
+- Lean code no longer tells Claude to read only a few lines or never re-read files: it reads whatever code it needs to get a change right.
+- Settings shows what each message costs: the average share of your 5-hour limit per message with Autopilot on, and with it off, measured on your own account.
+- Handing long jobs to a helper is now off unless you turn it on in Settings: a helper starts with no memory of your chat and its results were uneven. `/delegate` and `/team` still work when you ask for them.
+- The to-do list is gone. Its tool description no longer goes into every chat, and the row under the bar now opens Settings.
+- The Ponytail "Turn off" row is gone from Settings.
+
+## 0.25.9 (2026-12-04)
+- What's new in the update notice lists every version between yours and the newest, each line marked with its version. It used to stop after 8 lines, so a jump of several versions looked like it only brought the latest changes. The update itself always installed all of them.
+
 ## 0.25.8 (2026-12-04)
 - The guitar is held level, so its body is no longer cut into steps, and the hands are a shade darker than the crab, so they no longer look like holes in the guitar.
 
