@@ -5,7 +5,7 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue" alt="License: MIT"/></a>
   <img src="https://img.shields.io/badge/Claude%20Code-plugin-d97757" alt="Claude Code plugin"/>
-  <img src="https://img.shields.io/badge/version-0.27.17-informational" alt="Version 0.27.17"/>
+  <img src="https://img.shields.io/badge/version-0.27.20-informational" alt="Version 0.27.20"/>
   <img src="https://img.shields.io/badge/tests-103%20passing-brightgreen" alt="103 tests passing"/>
 </p>
 

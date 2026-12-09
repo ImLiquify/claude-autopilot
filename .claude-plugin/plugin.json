@@ -1,6 +1,6 @@
 {
   "name": "autopilot",
-  "version": "0.27.17",
+  "version": "0.27.20",
   "description": "Picks the right model for each task, keeps long chats short and cache-friendly, loads other plugins only when you ask for them, and shows live 5-hour and weekly usage above the prompt. Runs a builder/tester/reviewer coding team when you ask (/team). A ⚙ settings card turns each feature on or off, and it tells you what changed when an update is out.",
   "author": {
     "name": "Mohamed Kaiser",

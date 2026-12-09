@@ -2,6 +2,10 @@
 
 Each version's changes, newest first. Autopilot shows the lines under every version newer than yours when it tells you an update is out ("What's new"). Every version is also a [release](https://github.com/ImLiquify/claude-autopilot/releases) with one-click installers, so you can go back to any of them.
 
+## 0.27.20 (2026-12-09)
+- In VS Code, the rows in Settings have room between them (switches and buttons touched the row above).
+- The highlight behind a switch while the pointer is over it is now centred on the switch (it hung below it).
+
 ## 0.27.17 (2026-12-09)
 - The Autopilot button is now a switch (design from Uiverse.io by SelfMadeSystem, MIT; a small clear pill, the dot turns green when on): click the switch itself, and it moves at once, to turn Autopilot off or on in this chat only; other chats keep it. Turning it off in every chat is in ⚙ Settings ("Autopilot in all chats").
 - Every On/Off option in Settings uses the same switch. A switch is highlighted in its own pill shape while the pointer is over it, so you can see it can be pressed.

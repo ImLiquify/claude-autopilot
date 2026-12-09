@@ -1110,7 +1110,10 @@ export const register: Register = on => {
       switchPresses.set(`${e.requestId}:${key}-hit`, pressSwitch(key, press))
       return (
         <Box key={`${key}-swb`} position="relative">
-          <Box position="absolute" top={0} left={0} width="100%" height="100%" borderStyle="round" borderColor="#00000000" hover={{ backgroundColor: '#8080802e', borderColor: '#8080802e' }} />
+          {/* The desktop gives a bordered Box a least size of its border's padding, larger than the switch; centred here, any excess spreads evenly round the pill instead of hanging below it. */}
+          <Box position="absolute" top={0} bottom={0} left={0} right={0} alignItems="center" justifyContent="center">
+            <Box width="100%" height="100%" flexShrink={0} padding={0} borderStyle="round" borderColor="#00000000" hover={{ backgroundColor: '#8080802e', borderColor: '#8080802e' }} />
+          </Box>
           {pic}
           <Box key={`${key}-hitb`} position="absolute" top={0} left={0} width="100%" height="100%">
             <ui.Client key={`${key}-hit`} module="./switch-hit.tsx" width="100%" height="100%" />
@@ -1216,8 +1219,10 @@ export const register: Register = on => {
       </Box>
     )
     // Settings, grouped like a system settings pane: a small dim heading over each group, short labels, a hint only where it helps.
+    // VS Code spaces rows in whole lines and draws `sm` down as none, so switches and buttons touched; there each row gets a blank line, and each group two.
+    const inEditor = e.surface === 'vscode'
     const group = (key: string, title: string, rows: unknown[]) => (
-      <Box key={key} flexDirection="column" rowGap="sm">
+      <Box key={key} flexDirection="column" rowGap={inEditor ? 'md' : 'sm'}>
         <Text key="h" bold>{title}</Text>
         {rows}
       </Box>
@@ -1245,7 +1250,7 @@ export const register: Register = on => {
       </Box>
     ), hint)
     const prefsCard = v.prefsOpen && (
-      <Box key="prefs-card" flexDirection="column" borderStyle="round" borderDimColor paddingX="md" paddingY="md" rowGap="lg">
+      <Box key="prefs-card" flexDirection="column" borderStyle="round" borderDimColor paddingX="md" paddingY="md" rowGap={inEditor ? 'xl' : 'lg'}>
         <Box key="head" flexDirection="row" justifyContent="space-between" alignItems="center">
           <Text key="title" bold>Settings</Text>
           <Button key="prefs-done" label="Done" plain dimColor onPress={openPrefs} />
