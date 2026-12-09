@@ -356,3 +356,25 @@ export const tokenText = (life: number | undefined, chat?: number) => {
 }
 
 
+
+// ---------- The on/off switch, drawn as a picture (a mod has no HTML or CSS, and a picture takes no press: the Button beside it does).
+// From Uiverse.io by SelfMadeSystem - https://uiverse.io/SelfMadeSystem/old-quail-20
+// MIT License, Copyright (c) SelfMadeSystem (SelfMadeSystem)
+// Same path, stroke and timing (0.5s ease-out); drawn small (1em = 5px), the pill clear with only its outline, and the dot turns green when on. A mod draws no checkbox, so the picture is
+// drawn in its state, and after a press (slide) the dot travels from the other side once, as the original's transition.
+const SW_EM = 5, SW_H = 2 * SW_EM, SW_PAD = 0.66 * SW_EM, SW_W = SW_H * 212.4992 / 84.4688
+// The switch picture's size in CSS pixels: drawn at a fixed size so a redraw never collapses it while it loads.
+export const SWITCH_W = Math.round(SW_W + 2 * SW_PAD), SWITCH_H = Math.round(SW_H + 2 * SW_PAD)
+const SW_PATH = 'M 42.2496 0 A 42.24 42.24 90 0 0 0 42.2496 A 42.24 42.24 90 0 0 42.2496 84.4688 A 42.24 42.24 90 0 0 84.4992 42.2496 A 42.24 42.24 90 0 0 42.2496 0 A 42.24 42.24 90 0 0 0 42.2496 A 42.24 42.24 90 0 0 42.2496 84.4688 L 170.2496 84.4688 A 42.24 42.24 90 0 0 212.4992 42.2496 A 42.24 42.24 90 0 0 170.2496 0 A 42.24 42.24 90 0 0 128 42.2496 A 42.24 42.24 90 0 0 170.2496 84.4688 A 42.24 42.24 90 0 0 212.4992 42.2496 A 42.24 42.24 90 0 0 170.2496 0 L 42.2496 0'
+export const switchSvg = (on: boolean, slide = false) => {
+  const k = SW_H / 84.4688
+  const from = on ? 0 : 180, to = on ? 180 : 0
+  const css = `<style>
+.sw-dot{fill:none;stroke:${on ? '#22c55e' : '#a3a3a3'};stroke-width:16;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:136 224;stroke-dashoffset:${to};${slide ? 'animation:sw-move .5s ease-out both;' : ''}}
+@keyframes sw-move{from{stroke-dashoffset:${from};stroke:${on ? '#a3a3a3' : '#22c55e'}}to{stroke-dashoffset:${to};stroke:${on ? '#22c55e' : '#a3a3a3'}}}
+@media (prefers-reduced-motion:reduce){.sw-dot{animation:none}}
+</style>`
+  // The original flips the path upside down when checked (scaleY(-1) about its middle), so the dot runs along the other edge.
+  const flip = on ? ' translate(0 84.4688) scale(1 -1)' : ''
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${SWITCH_W}" height="${SWITCH_H}" viewBox="0 0 ${SWITCH_W} ${SWITCH_H}">${css}<rect x="0.75" y="0.75" width="${SWITCH_W - 1.5}" height="${SWITCH_H - 1.5}" rx="${(SWITCH_H - 1.5) / 2}" fill="none" stroke="#8a8a8a" stroke-width="1.5"/><g transform="translate(${(SWITCH_W - SW_W) / 2} ${(SWITCH_H - SW_H) / 2}) scale(${k})${flip}"><path class="sw-dot" pathLength="360" d="${SW_PATH}"/></g></svg>`
+}

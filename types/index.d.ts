@@ -15,7 +15,11 @@ export type ApView = {
   note?: string
   pose?: 'idle' | 'think' | 'work' | 'sleep' | 'guitar' | 'games' | 'rope' | 'juggle' // the mascot: looking around, thinking, typing, asleep, or playing (L.ACTS)
   mini?: boolean // minimized: only the crab and the session ring show
-  off?: boolean // the on/off switch: off, Autopilot leaves prompts, models and effort to the engine
+  off?: boolean // the on/off switch: off, Autopilot leaves prompts, models and effort to the engine (off everywhere, or in this chat)
+  allOff?: boolean // switched off in every chat (the shared store's 'off')
+  chatOff?: boolean // switched off in this chat only
+  slide?: string // the switch just pressed: its knob slides across once
+  pending?: { key: string; on: boolean } // a switch drawn in its new state while the press saves
   prefsOpen?: boolean // the settings card (⚙ beside ＋) is expanded
   prefs?: Record<string, boolean | number> // settings: switches (true = on) and sizes in tokens (0 = never)
   offer?: { text: string; why: string; up?: boolean; focus?: string } // a shorten waiting for an answer; up: a move to a stronger model; focus: what the summary keeps

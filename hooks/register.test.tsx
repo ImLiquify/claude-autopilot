@@ -76,6 +76,15 @@ async function step($: Engine, effort = 'medium', model = 'claude-opus-5-5') {
   return last.seen!
 }
 
+// The bar's drawn cards, not counting the on/off switch pictures (alt On or Off).
+const cardCount = async (ui: { findAll: (q: never) => Promise<unknown[]> }) => ((await ui.findAll({ type: 'Svg' } as never)) as { props: { alt?: string } }[]).filter(x => !['On', 'Off', ''].includes(x.props.alt ?? '-')).length
+// A switch is pressed by clicking its picture (the Client laid over it); the word beside it is plain text.
+const flip = (ui: { post: (d: never, s?: never) => Promise<void> }, key: string) => ui.post({ press: true } as never, { in: `${key}-hit` } as never)
+const word = async (ui: { find: (q: never) => Promise<unknown> }, key: string) => {
+  return ((await ui.find({ key } as never)) as { text?: string } | undefined)?.text
+}
+const switchAlt = async (ui: { findAll: (q: never) => Promise<unknown[]> }) => ((await ui.findAll({ type: 'Svg' } as never)) as { props: { alt?: string } }[]).find(x => x.props.alt === 'On' || x.props.alt === 'Off')?.props.alt
+
 test('Haiku picks model and effort; the run is exactly that pick', async ($, on) => {
   const w = await boot($, on, { answer: 'OPUS MEDIUM' })
   await say($, 'Review the subtle locking logic in the payment queue and tidy it')
@@ -545,26 +554,51 @@ test('the gear shows the effort buttons in the same row, with no drawing swapped
   const w = await boot($, on, { store: {} })
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
   await ui.press({ key: 'gear' } as never)
-  expect(await ui.findAll({ type: 'Svg' } as never)).toHaveLength(2) // only the bar's two cards, nothing swapped in
+  expect(await cardCount(ui)).toBe(2) // only the bar's two cards, nothing swapped in
   await ui.press({ key: 'high' } as never)
   expect(await ui.find({ type: 'Button', key: 'high' } as never)).toBeUndefined()
   expect(w.store!.maxEffort).toBe('high')
   await ui.unmount()
 })
 
-test('the switch turns Autopilot off: the card goes, prompts and steps are left alone, and it turns back on', async ($, on) => {
+test('All chats in Settings turns Autopilot off everywhere: the card goes, prompts and steps are left alone, and it turns back on', async ($, on) => {
   const w = await boot($, on, { store: {}, answer: 'OPUS HIGH' })
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
-  await ui.press({ key: 'power' } as never)
+  await ui.press({ key: 'prefs' } as never)
+  await flip(ui, 'p-all')
+  expect((await word(ui, 'power'))).toBe('Autopilot · off in all chats')
   expect(w.store!.off).toBe(true)
-  expect(await ui.findAll({ type: 'Svg' } as never)).toHaveLength(0) // the card is gone, the switch stays
+  expect(await cardCount(ui)).toBe(0) // the card is gone, the switch stays
   const before = w.classified
   await say($, 'Refactor the payment queue locking and add tests for it')
   expect(w.classified).toBe(before)
   expect(await step($, 'medium', 'claude-sonnet-5-5')).toEqual({ model: 'claude-sonnet-5-5', effort: 'medium' })
-  await ui.press({ key: 'power' } as never)
+  await flip(ui, 'p-all')
   expect(w.store!.off).toBe(false)
-  expect(await ui.findAll({ type: 'Svg' } as never)).toHaveLength(2)
+  expect(await cardCount(ui)).toBe(2)
+  await ui.unmount()
+})
+
+test('the Autopilot button turns it off in this chat only; All chats lives in Settings', async ($, on) => {
+  const w = await boot($, on, { store: {}, answer: 'OPUS HIGH' })
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  const label = (key: string) => word(ui, key)
+  expect(await label('power')).toBe('Autopilot')
+  expect(await ui.find({ key: 'p-all-b' } as never)).toBeUndefined() // only inside Settings
+  await flip(ui, 'power')
+  expect(w.store!.off).toBeUndefined() // other chats are untouched
+  expect(await label('power')).toBe('Autopilot')
+  expect(await switchAlt(ui)).toBe('Off')
+  expect(await cardCount(ui)).toBe(0) // the card is gone, the switch stays
+  const before = w.classified
+  await say($, 'Refactor the payment queue locking and add tests for it')
+  expect(w.classified).toBe(before)
+  expect(await step($, 'medium', 'claude-sonnet-5-5')).toEqual({ model: 'claude-sonnet-5-5', effort: 'medium' })
+  await w.clock!.advance(6000) // the shared poll must not turn it back on
+  expect(await switchAlt(ui)).toBe('Off')
+  await flip(ui, 'power')
+  expect(await label('power')).toBe('Autopilot')
+  expect(await cardCount(ui)).toBe(2)
   await ui.unmount()
 })
 
@@ -588,22 +622,22 @@ test('the long-chat limit can be turned off in settings', async ($, on) => {
 test('settings: ⚙ beside ＋ opens a card of On/Off options and sizes, saved for every chat; reset puts the defaults back', async ($, on) => {
   const w = await boot($, on, { store: {} })
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
-  expect(await ui.find({ type: 'Button', key: 'p-ask-b' } as never)).toBeUndefined()
+  expect(await ui.find({ key: 'p-ask-b' } as never)).toBeUndefined()
   await ui.press({ key: 'prefs' } as never)
-  expect((await ui.find({ type: 'Button', key: 'p-ask-b' } as never))?.props.label).toBe('○ Off') // automatic by default
-  expect((await ui.find({ type: 'Button', key: 'p-stepup-b' } as never))?.props.label).toBe('● On')
-  await ui.press({ key: 'p-ask-b' } as never)
+  expect((await word(ui, 'p-ask-b'))).toBe('Off') // automatic by default
+  expect((await word(ui, 'p-stepup-b'))).toBe('On')
+  await flip(ui, 'p-ask')
   expect(w.store!.ask).toBe('on')
   expect((await ui.find({ type: 'Button', key: 'longAt-150000' } as never))?.props.label).toBe('✓ Later')
   await ui.press({ key: 'longAt-0' } as never)
   expect(w.store!.longAt).toBe(0)
   expect((await ui.find({ type: 'Button', key: 'longAt-0' } as never))?.props.label).toBe('✓ Never')
-  await ui.press({ key: 'p-route-b' } as never)
+  await flip(ui, 'p-route')
   expect(w.store!.mode).toBe('off')
   await ui.press({ key: 'reset-b' } as never)
   expect(w.store).toMatchObject({ ask: 'off', longAt: 100_000, mode: 'auto', maxEffort: 'xhigh' })
   await ui.press({ key: 'prefs-done' } as never)
-  expect(await ui.find({ type: 'Button', key: 'p-ask-b' } as never)).toBeUndefined()
+  expect(await ui.find({ key: 'p-ask-b' } as never)).toBeUndefined()
   await ui.unmount()
 })
 
@@ -878,7 +912,7 @@ test('no end-of-turn shorten in a short chat, with "ask first" on, or when the t
 test('between turns the mascot looks around, plays an activity, and sleeps after 15 minutes, in the full card and minimized', async ($, on) => {
   const w = await boot($, on, { store: {} })
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
-  const chip = async () => String(((await ui.findAll({ type: 'Svg' } as never)) as { props: { source: string } }[])[0]?.props.source)
+  const chip = async () => String(((await ui.findAll({ type: 'Svg' } as never)) as { props: { source: string; alt?: string } }[]).find(x => !['On', 'Off', ''].includes(x.props.alt ?? '-'))?.props.source)
   await w.clock!.advance(5_000)
   expect(await chip()).toContain('class="look"')
   for (let i = 0; i < 7; i++) await w.clock!.advance(5_000)
@@ -898,10 +932,10 @@ test('minimize: Minimize leaves the crab and ring with an Expand button, remembe
   expect(await ui.find({ type: 'Button', key: 'expand' } as never)).toBeUndefined()
   await ui.press({ key: 'mini' } as never)
   expect(await ui.find({ type: 'Button', key: 'expand' } as never)).toBeDefined()
-  expect(await ui.find({ type: 'Button', key: 'power' } as never)).toBeUndefined()
+  expect(await ui.find({ key: 'power' } as never)).toBeUndefined()
   expect(store.mini).toBe(true)
   await ui.press({ key: 'expand' } as never)
-  expect(await ui.find({ type: 'Button', key: 'power' } as never)).toBeDefined()
+  expect(await ui.find({ key: 'power' } as never)).toBeDefined()
   expect(store.mini).toBe(false)
   await ui.unmount()
 })

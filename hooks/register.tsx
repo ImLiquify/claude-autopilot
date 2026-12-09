@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { ApClean, ApCleanItem, ApView } from '../types'
-import { bannerSvg, chipOf, meterOf, MINI_DIVIDER, miniCrab, miniMeter, miniTokens, routeLine, tokenText, usageText } from './banner'
+import { bannerSvg, chipOf, meterOf, MINI_DIVIDER, miniCrab, miniMeter, miniTokens, routeLine, SWITCH_H, SWITCH_W, switchSvg, tokenText, usageText } from './banner'
 import * as L from './logic'
 
 type $T = EngineInterface
@@ -424,19 +424,27 @@ const setRoute = async ($: $T, route: L.Route | null) => {
 
 // ---------- Settings card (⚙ beside ＋): each option is a $.store key shared by every chat, read when it is used.
 // Switches store 'on' / 'off' (missing = its default); sizes store a number from L.CHOICES (0 = never).
+// Settings switches: [key, short label, default, one-line hint, group]. The card groups them so each is easy to find.
 const PREFS = [
-  ['lean', 'Lean code: fewer tokens on code work, full answers on everything else', true],
-  ['onDemand', 'Plugins only when asked: other plugins load when you ask for them, not in every chat', true],
-  ['ask', 'Ask me before shortening a chat', false],
-  ['stepup', 'Try harder by itself when Claude gets stuck', true],
-  ['helpers', 'Use the cheapest model for file searches', true],
-  ['hand', 'Hand long jobs to a helper with its own small chat', false],
-  ['graph', 'Map each project so Claude reads fewer files', true],
-  ['log', 'Keep a log of why each model was picked', true],
-  ['updates', 'Tell me when an update is out', true],
-  ['warn', 'Warn me before I reach a usage limit', true],
-  ['trim', 'Trim repeated lines in command output (the same line many times, progress bars); unique lines and errors are kept', false],
+  ['lean', 'Lean code', true, 'Shorter code work; full answers on everything else.', 'save'],
+  ['onDemand', 'Plugins only when asked', true, 'Other plugins load when you ask for them.', 'save'],
+  ['helpers', 'Cheapest model for file searches', true, '', 'save'],
+  ['graph', 'Map each project', true, 'Claude reads fewer files.', 'save'],
+  ['trim', 'Trim repeated command output', false, 'Repeats and progress bars collapse; errors stay.', 'save'],
+  ['hand', 'Hand long jobs to a helper', false, 'The job runs in its own small chat.', 'save'],
+  ['ask', 'Ask before shortening', false, '', 'long'],
+  ['stepup', 'Try harder when stuck', true, '', 'help'],
+  ['warn', 'Warn before a usage limit', true, '', 'help'],
+  ['updates', 'Tell me about updates', true, '', 'help'],
+  ['log', 'Log why each model was picked', true, '', 'help'],
 ] as const
+// Short hints for the size choices (the long reasons stay in L.CHOICES).
+const CHOICE_HINT: Record<string, string> = {
+  longAt: 'Runs /compact: same chat, older part summarized.',
+  freshAt: 'Only for a new, unrelated task.',
+  lockAt: 'Switching models in a long chat re-reads all of it.',
+  shortenHow: 'Compact + Clear starts a new task fresh from a handoff note.',
+}
 const isOn = async ($: $T, k: string, def = true) => {
   const v = await $.store.get(k)
   return v === undefined || v === null ? def : v !== 'off'
@@ -675,9 +683,9 @@ export const register: Register = on => {
       baseCtx = Number((await $.store.get(await baseKey($))) ?? (await $.store.get('base')) ?? baseCtx)
       const mode = ((await $.store.get('mode')) ?? 'auto') as ApView['mode']
       const maxEffort = ((await $.store.get('maxEffort')) ?? undefined) as string | undefined
-      const off = (await $.store.get('off')) === true
+      const allOff = (await $.store.get('off')) === true
       const mini = (await $.store.get('mini')) === true
-      await update($, view, v => ({ ...v, mode, maxEffort, off, mini }))
+      await update($, view, v => ({ ...v, mode, maxEffort, allOff, off: allOff || !!v.chatOff, mini }))
       void loadPrefs($).catch(() => undefined)
       rules = decideRules($).catch(() => [])
       void checkUpdate($).catch(err => log($, `update check skipped: ${String(err)}`))
@@ -695,13 +703,15 @@ export const register: Register = on => {
       void countTokens($).catch(() => undefined)
       // Live banner: ticks every 5 s (resets roll over by themselves); reads the endpoint per busy/idle pace.
       $.clock.every(BUSY_POLL_MS, async () => {
+        // While Settings is open nothing redraws on the clock: each redraw sent the desktop's scroll back to the top. Done resumes it.
+        if ((await read($, view).catch(() => undefined))?.prefsOpen) return
         const now = await $.clock.now()
         if (now >= pauseUntil && now - lastPoll >= (busy ? BUSY_POLL_MS : POLL_MS)) await pollUsage($).catch(() => undefined)
         else await share($).catch(() => undefined) // other chats' readings, and the clock for the reset countdown
-        // The on/off switch is shared too: turned off in one chat, Autopilot steps aside in all of them.
-        const off = (await $.store.get('off').catch(() => undefined)) === true
+        // The on/off switch is shared too: turned off everywhere in one chat, Autopilot steps aside in all of them. Off in this chat stays here.
+        const allOff = (await $.store.get('off').catch(() => undefined)) === true
         const cur = await read($, view)
-        if (off !== !!cur.off) await update($, view, v => ({ ...v, off }))
+        if (allOff !== !!cur.allOff || (allOff || !!cur.chatOff) !== !!cur.off) await update($, view, v => ({ ...v, allOff, off: allOff || !!v.chatOff }))
         // Between turns the mascot looks around, plays random activities, then sleeps (L.idleStage). The next turn wakes it.
         idleSince = busy ? undefined : idleSince ?? now
         if (busy) play = undefined
@@ -1048,6 +1058,14 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // A click on a switch: its Client posts, and the press the last drawing left under that switch runs.
+  const switchPresses = new Map<string, () => Promise<void>>()
+  on('ui.message', async ($, e, next) => {
+    const press = e.module.endsWith('switch-hit.tsx') ? switchPresses.get(`${e.requestId}:${e.element}`) : undefined
+    if (!press) return next(e)
+    await press()
+    return {}
+  })
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
     const ui = $.ui.resolve(e)
@@ -1062,12 +1080,52 @@ export const register: Register = on => {
     const { Button } = ui
     // The row above the card holds only buttons, so opening settings never changes its height (no jump).
     const flip = (open: boolean) => () => update($, view, x => ({ ...x, settings: open }))
+    // All chats: the shared store, so every chat steps aside (this chat's own switch is kept).
     const setOff = (off: boolean) => async () => {
       await $.store.set('off', off)
-      await update($, view, x => ({ ...x, off, settings: false }))
+      await update($, view, x => ({ ...x, allOff: off, off: off || !!x.chatOff, settings: false }))
     }
-    // The desktop draws a Button's label and drops its children, so the label is the whole design: state in words.
-    const power = <Button key="power" label={`Autopilot: ${v.off ? 'Off' : 'On'}`} plain dimColor={v.off} onPress={setOff(!v.off)} />
+    // Off in this chat only: the session's own state, so other chats keep Autopilot.
+    const setChatOff = (chatOff: boolean) => async () => {
+      await update($, view, x => ({ ...x, chatOff, off: !!x.allOff || chatOff, settings: false }))
+    }
+    // The desktop draws a Button's label and drops its children, so the label is the whole design: state in words. This button is this chat only; all chats is in Settings.
+    // A switch: the picture shows the state. On the desktop a Client laid over it takes the click, so the switch itself is pressed;
+    // where no Client is drawn (phone, editor), the word beside it is the button. The knob slides once after a press.
+    const drawsSwitch = 'Svg' in ui
+    const hitsSwitch = drawsSwitch && 'Client' in ui
+    // The switch moves first (its new state drawn at once), then the setting is saved; the real state then matches what is shown.
+    const pressSwitch = (key: string, press: () => unknown) => async () => {
+      if (drawsSwitch) await update($, view, x => ({ ...x, slide: key, pending: { key, on: !shownOn(key, switchState.get(key) ?? false) } }))
+      try { await press() } finally { if (drawsSwitch) await update($, view, x => (x.pending?.key === key ? { ...x, pending: undefined } : x)) }
+    }
+    const switchState = new Map<string, boolean>()
+    const shownOn = (key: string, isOn: boolean) => (v.pending?.key === key ? v.pending.on : isOn)
+    const switchPic = (key: string, realOn: boolean, press: () => unknown) => {
+      if (!drawsSwitch) return null
+      switchState.set(key, realOn)
+      const isOn = shownOn(key, realOn)
+      const pic = <ui.Svg key={`${key}-sw`} source={switchSvg(isOn, v.slide === key)} alt={isOn ? 'On' : 'Off'} width={SWITCH_W} height={SWITCH_H} />
+      if (!hitsSwitch) return pic
+      switchPresses.set(`${e.requestId}:${key}-hit`, pressSwitch(key, press))
+      return (
+        <Box key={`${key}-swb`} position="relative">
+          <Box position="absolute" top={0} left={0} width="100%" height="100%" borderStyle="round" borderColor="#00000000" hover={{ backgroundColor: '#8080802e', borderColor: '#8080802e' }} />
+          {pic}
+          <Box key={`${key}-hitb`} position="absolute" top={0} left={0} width="100%" height="100%">
+            <ui.Client key={`${key}-hit`} module="./switch-hit.tsx" width="100%" height="100%" />
+          </Box>
+        </Box>
+      )
+    }
+    // The word beside a switch: plain text where the switch takes the click, else the button.
+    const switchWord = (key: string, label: string, dim: boolean, press: () => unknown) => hitsSwitch
+      ? <Box key={key}><Text dimColor={dim}>{label}</Text></Box>
+      : <Button key={key} label={label} plain dimColor={dim} onPress={pressSwitch(key.replace(/-b$/, ''), press)} />
+    const powerPress = v.allOff && !v.chatOff ? setOff(false) : setChatOff(!v.chatOff)
+    const power = drawsSwitch
+      ? <Box key="power-row" flexDirection="row" alignItems="center" gap={1}>{switchPic('power', !v.off, powerPress)}{switchWord('power', v.allOff ? 'Autopilot · off in all chats' : 'Autopilot', !shownOn('power', !v.off), powerPress)}</Box>
+      : <Button key="power" label={`Autopilot: ${v.off ? (v.allOff ? 'Off in all chats' : 'Off in this chat') : 'On'}`} plain dimColor={v.off} onPress={powerPress} />
     const setMax = (m: string) => async () => {
       await $.store.set('maxEffort', m)
       await update($, view, x => ({ ...x, maxEffort: m, route: x.route && { ...x.route, effort: L.capEffort(x.route.effort, m) } }))
@@ -1083,7 +1141,7 @@ export const register: Register = on => {
     // Settings: a card under the bar, opened by ⚙; one On/Off button per option, in plain words.
     const openPrefs = async () => {
       if (!v.prefsOpen) { await loadPrefs($); void loadAddons($).catch(() => undefined); const cost = (await $.store.get('cost')) as L.CostTally | undefined; await update($, view, x => ({ ...x, cost })) } // another chat may have changed them
-      await update($, view, x => ({ ...x, prefsOpen: !x.prefsOpen }))
+      await update($, view, x => ({ ...x, prefsOpen: !x.prefsOpen, slide: undefined }))
     }
     const pr = v.prefs ?? Object.fromEntries([...PREFS.map(([k, , def]) => [k, def]), ...L.CHOICES.map(c => [c.key, c.def])])
     const setPref = (k: (typeof PREFS)[number][0], turnOn: boolean) => async () => {
@@ -1103,12 +1161,21 @@ export const register: Register = on => {
       await $.store.set('mode', mode)
       await update($, view, x => ({ ...x, mode }))
     }
-    const optRow = (key: string, label: string, isOn: boolean, press: () => unknown) => (
-      <Box key={key} flexDirection="row" justifyContent="space-between" alignItems="center" gap={2}>
-        <Text key="label" dimColor={!isOn}>{label}</Text>
-        <Button key={`${key}-b`} label={isOn ? '● On' : '○ Off'} plain dimColor={!isOn} onPress={press} />
-      </Box>
-    )
+    // The desktop sends Settings back to its top when a change redraws it; once the change is drawn, the row pressed is scrolled back into view.
+    const stay = (key: string, press: () => unknown) => async () => {
+      try { await press() } finally { if (v.prefsOpen) $.clock.after(80, () => void $.ui.scroll({ in: e.requestId, to: { key }, block: 'center' }).catch(() => undefined)) }
+    }
+    const optRow = (key: string, label: string, isOn: boolean, press0: () => unknown) => {
+      const press = stay(key, press0)
+      return (
+        <Box key={key} flexDirection="row" justifyContent="space-between" alignItems="center" gap={2}>
+          <Text key="label" dimColor={!isOn}>{label}</Text>
+          {drawsSwitch
+            ? <Box key={`${key}-r`} flexDirection="row" alignItems="center" gap={1}>{switchWord(`${key}-b`, shownOn(key, isOn) ? 'On' : 'Off', !shownOn(key, isOn), press)}{switchPic(key, isOn, press)}</Box>
+            : <Button key={`${key}-b`} label={isOn ? '● On' : '○ Off'} plain dimColor={!isOn} onPress={press} />}
+        </Box>
+      )
+    }
     // Clean: the scan's findings, each ticked or not; Turn off, then a second question before anything is deleted.
     const cl = v.clean
     const pickClean = (id: string) => () => setClean($, c => c && { ...c, picked: c.picked.includes(id) ? c.picked.filter(x => x !== id) : [...c.picked, id] })
@@ -1142,75 +1209,82 @@ export const register: Register = on => {
       : cl.phase === 'done' ? [<Button key="ok" label="Close" plain dimColor onPress={closeClean} />]
       : []
     const cleanCard = cl && (
-      <Box key="clean" flexDirection="column" borderStyle="round" borderDimColor paddingX="md" paddingY="sm" rowGap="sm">
+      <Box key="clean" flexDirection="column" rowGap="sm" {...(v.prefsOpen ? { paddingTop: 'sm' } : { borderStyle: 'round', borderDimColor: true, paddingX: 'md', paddingY: 'sm' })}>
         <Text key="title" bold>Clean up</Text>
         {cleanBody}
         <Box key="buttons" flexDirection="row" gap={2} justifyContent="flex-end">{cleanButtons}</Box>
       </Box>
     )
+    // Settings, grouped like a system settings pane: a small dim heading over each group, short labels, a hint only where it helps.
+    const group = (key: string, title: string, rows: unknown[]) => (
+      <Box key={key} flexDirection="column" rowGap="sm">
+        <Text key="h" bold>{title}</Text>
+        {rows}
+      </Box>
+    )
+    const hinted = (key: string, row: unknown, hint: string) => hint ? <Box key={key} flexDirection="column">{row}<Text key="hint" size="footnote" dimColor>{hint}</Text></Box> : row
+    const prefRows = (g: string) => PREFS.filter(p => p[4] === g).map(([k, label, , hint]) => hinted(`r-${k}`, optRow(`p-${k}`, label, !!pr[k], setPref(k, !pr[k])), hint))
+    const choiceRow = (c: L.Choice) => {
+      const value = Number(pr[c.key] ?? c.def)
+      return (
+        <Box key={`c-${c.key}`} flexDirection="column">
+          <Box key="line" flexDirection="row" justifyContent="space-between" alignItems="center" gap={2} flexWrap="wrap">
+            <Text key="label">{c.label}</Text>
+            <Box key="opts" flexDirection="row" gap={2} alignItems="center">
+              {c.options.map(([name, n]) => <Button key={`${c.key}-${n}`} label={n === value ? `✓ ${name}` : name} plain dimColor={n !== value} onPress={stay(`c-${c.key}`, setSize(c.key, n))} />)}
+            </Box>
+          </Box>
+          <Text key="help" size="footnote" dimColor>{c.plain ? CHOICE_HINT[c.key] : `${value === 0 ? 'Never.' : `At about ${L.sizeText(value)}.`} ${CHOICE_HINT[c.key] ?? ''}`}</Text>
+        </Box>
+      )
+    }
+    const toolRow = (key: string, label: string, button: unknown, hint: string) => hinted(key, (
+      <Box key="line" flexDirection="row" justifyContent="space-between" alignItems="center" gap={2}>
+        <Text key="label">{label}</Text>
+        {button}
+      </Box>
+    ), hint)
     const prefsCard = v.prefsOpen && (
-      <Box key="prefs-card" flexDirection="column" borderStyle="round" borderDimColor paddingX="md" paddingY="sm" rowGap="sm">
+      <Box key="prefs-card" flexDirection="column" borderStyle="round" borderDimColor paddingX="md" paddingY="md" rowGap="lg">
         <Box key="head" flexDirection="row" justifyContent="space-between" alignItems="center">
           <Text key="title" bold>Settings</Text>
           <Button key="prefs-done" label="Done" plain dimColor onPress={openPrefs} />
         </Box>
         <Text key="cost" size="footnote" dimColor>{L.costLine(v.cost)}</Text>
-        {optRow('p-route', 'Pick the best model for each message', routing, setRouting)}
-        {PREFS.map(([k, label]) => optRow(`p-${k}`, label, !!pr[k], setPref(k, !pr[k])))}
-        {/* Sizes: plain words on the buttons, the number in the line under them, and why it matters. */}
-        {L.CHOICES.map(c => {
-          const value = Number(pr[c.key] ?? c.def)
-          return (
-            <Box key={`c-${c.key}`} flexDirection="column">
-              <Box key="line" flexDirection="row" justifyContent="space-between" alignItems="center" gap={2} flexWrap="wrap">
-                <Text key="label">{c.label}</Text>
-                <Box key="opts" flexDirection="row" gap={2} alignItems="center">
-                  {c.options.map(([name, n]) => <Button key={`${c.key}-${n}`} label={n === value ? `✓ ${name}` : name} plain dimColor={n !== value} onPress={setSize(c.key, n)} />)}
-                </Box>
-              </Box>
-              <Text key="help" size="footnote" dimColor>{c.plain ? c.help : `${value === 0 ? 'Never.' : `At about ${L.sizeText(value)}.`} ${c.help}`}</Text>
+        {group('g-main', 'Autopilot', [
+          hinted('r-all', optRow('p-all', 'Autopilot in all chats', !v.allOff, setOff(!v.allOff)), 'Off here turns it off everywhere. The button above is for this chat only.'),
+          optRow('p-route', 'Pick the best model for each message', routing, setRouting),
+        ])}
+        {group('g-save', 'Saving tokens', prefRows('save'))}
+        {group('g-long', 'Long chats', [
+          ...L.CHOICES.map(choiceRow),
+          ...prefRows('long'),
+          toolRow('shorten', 'Shorten this chat now', <Button key="shorten-b" label="Shorten" plain onPress={() => { $.clock.after(50, () => void endShorten($, Math.max(0, (v.ctx ?? 0) - baseCtx))) }} />, `This chat is about ${Math.round((v.ctx ?? 0) / 1000)}k tokens. Nothing is deleted.`),
+        ])}
+        {group('g-help', 'Alerts and help', prefRows('help'))}
+        {group('g-tools', 'Tools', [
+          <Box key="why" flexDirection="column">
+            <Box key="line" flexDirection="row" justifyContent="space-between" alignItems="center" gap={2}>
+              <Text key="label">Why each message got its model</Text>
+              <Button key="why-b" label={v.why ? 'Hide' : 'Show'} plain onPress={stay('why-b', async () => { const why = v.why ? undefined : await whyNow($); await update($, view, x => ({ ...x, why })) })} />
             </Box>
-          )
-        })}
-        {/* Tools: what the slash commands do, as buttons, so nobody has to know the commands. */}
-        <Box key="why" flexDirection="column">
-          <Box key="line" flexDirection="row" justifyContent="space-between" alignItems="center" gap={2}>
-            <Text key="label">Why did my messages get these models?</Text>
-            <Button key="why-b" label={v.why ? 'Hide' : 'Show'} plain onPress={async () => { const why = v.why ? undefined : await whyNow($); await update($, view, x => ({ ...x, why })) }} />
-          </Box>
-          {v.why ? v.why.split('\n').map((line, k) => <Text key={`w${k}`} size="footnote">{line}</Text>) : <Text key="help" size="footnote" dimColor>Lists this chat's last messages with the model and effort each one got, and the reason.</Text>}
-        </Box>
-        <Box key="shorten" flexDirection="column">
-          <Box key="line" flexDirection="row" justifyContent="space-between" alignItems="center" gap={2}>
-            <Text key="label">Shorten this chat now</Text>
-            <Button key="shorten-b" label="Shorten" plain onPress={() => { $.clock.after(50, () => void endShorten($, Math.max(0, (v.ctx ?? 0) - baseCtx))) }} />
-          </Box>
-          <Text key="help" size="footnote" dimColor>{`Claude re-reads about ${Math.round((v.ctx ?? 0) / 1000)}k tokens for every message in this chat. This summarizes the older part in place (like /compact) and keeps what the task needs. Nothing is deleted.`}</Text>
-        </Box>
-        {/* Add-ons: one row each, with what it does and who made it; installed only on a press. */}
-        {ADDONS.map(a => {
-          const has = !!v.addons?.[a.key], busy = v.addonBusy === a.key
-          return (
-            <Box key={`a-${a.key}`} flexDirection="column">
-              <Box key="line" flexDirection="row" justifyContent="space-between" alignItems="center" gap={2}>
-                <Text key="label">{`Add-on: ${a.label}`}</Text>
-                <Button key={`addon-${a.key}`} label={has ? '✓ Installed' : busy ? 'Installing…' : 'Install'} plain dimColor={has} onPress={async () => { if (!has && !v.addonBusy) await installAddon($, a.key) }} />
-              </Box>
-              <Text key="help" size="footnote" dimColor>{a.help}</Text>
+            {v.why && v.why.split('\n').map((line, k) => <Text key={`w${k}`} size="footnote">{line}</Text>)}
+          </Box>,
+          <Box key="clean" flexDirection="column">
+            <Box key="line" flexDirection="row" justifyContent="space-between" alignItems="center" gap={2}>
+              <Text key="label">Check what uses tokens</Text>
+              <Button key="clean-b" label={v.clean?.phase === 'scanning' ? 'Checking…' : 'Clean'} plain onPress={stay('clean-b', async () => { if (v.clean?.phase !== 'scanning') await runClean($) })} />
             </Box>
-          )
-        })}
-        <Box key="clean" flexDirection="column">
-          <Box key="line" flexDirection="row" justifyContent="space-between" alignItems="center" gap={2}>
-            <Text key="label">Check what uses tokens</Text>
-            <Button key="clean-b" label={v.clean?.phase === 'scanning' ? 'Checking…' : 'Clean'} plain onPress={async () => { if (v.clean?.phase !== 'scanning') await runClean($) }} />
-          </Box>
-          <Text key="help" size="footnote" dimColor>{`Every new chat starts with about ${Math.round(baseCtx / 1000)}k tokens of plugins, skills and tools, re-read on every message. Clean checks everything that adds to that: plugins and skills you rarely use, duplicates and broken ones, your CLAUDE.md files and what they import, memory, hooks, MCP servers and how long your chats get. It then lists what it suggests: turn things off with one press, or let Claude make the other changes with you. Nothing changes until you choose.`}</Text>
-          {/* The findings open right here, under the button that asked for them. */}
-          {cleanCard}
-        </Box>
+            <Text key="help" size="footnote" dimColor>{`Every new chat starts with about ${Math.round(baseCtx / 1000)}k tokens of plugins, skills and tools. Nothing changes until you choose.`}</Text>
+            {cleanCard}
+          </Box>,
+          ...ADDONS.map(a => {
+            const has = !!v.addons?.[a.key], busy = v.addonBusy === a.key
+            return toolRow(`a-${a.key}`, `Add-on: ${a.label}`, <Button key={`addon-${a.key}`} label={has ? '✓ Installed' : busy ? 'Installing…' : 'Install'} plain dimColor={has} onPress={stay(`addon-${a.key}`, async () => { if (!has && !v.addonBusy) await installAddon($, a.key) })} />, a.help)
+          }),
+        ])}
         <Box key="reset" flexDirection="row" justifyContent="flex-end">
-          <Button key="reset-b" label="Reset to defaults" plain dimColor onPress={() => resetPrefs($)} />
+          <Button key="reset-b" label="Reset to defaults" plain dimColor onPress={stay('reset-b', () => resetPrefs($))} />
         </Box>
       </Box>
     )
@@ -1265,12 +1339,9 @@ export const register: Register = on => {
       </Box>
     )
     // The ⚙ row under the bar opens Settings; always shown so Settings is one click away.
-    const gearRow = (
-      <Box key="gear-row" flexDirection="column" borderStyle="round" borderDimColor paddingX="md" paddingY="sm" rowGap="sm">
-        <Box key="head" flexDirection="row" justifyContent="space-between" alignItems="center">
-          <Button key="prefs-bar" label={v.prefsOpen ? '▾  Settings' : '▸  Settings'} plain onPress={openPrefs} />
-          <Button key="prefs" label="⚙" plain dimColor={!v.prefsOpen} onPress={openPrefs} />
-        </Box>
+    const gearRow = !v.prefsOpen && (
+      <Box key="gear-row" flexDirection="row" justifyContent="flex-end">
+        <Button key="prefs" label="⚙" plain dimColor onPress={openPrefs} />
       </Box>
     )
     const cleanOut = v.prefsOpen ? null : cleanCard // open Settings shows the findings under its Clean button

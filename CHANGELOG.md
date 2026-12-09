@@ -2,6 +2,12 @@
 
 Each version's changes, newest first. Autopilot shows the lines under every version newer than yours when it tells you an update is out ("What's new"). Every version is also a [release](https://github.com/ImLiquify/claude-autopilot/releases) with one-click installers, so you can go back to any of them.
 
+## 0.27.17 (2026-12-09)
+- The Autopilot button is now a switch (design from Uiverse.io by SelfMadeSystem, MIT; a small clear pill, the dot turns green when on): click the switch itself, and it moves at once, to turn Autopilot off or on in this chat only; other chats keep it. Turning it off in every chat is in ⚙ Settings ("Autopilot in all chats").
+- Every On/Off option in Settings uses the same switch. A switch is highlighted in its own pill shape while the pointer is over it, so you can see it can be pressed.
+- Settings no longer jumps back to the top while you scroll it, and after you change an option it stays at that option.
+- Settings is regrouped and shorter: Autopilot, Saving tokens, Long chats, Alerts and help, Tools, with short labels and a one-line hint where it helps. Fewer outlines: one around Settings, none around the ⚙ or inside Settings.
+
 ## 0.27.2 (2026-12-07)
 - Shortening happens once per need: compact OR clear, never both. When a turn ended in a long chat while your next message was waiting to be shortened, both could run back to back. Now the second one sees the chat was already shortened and stands down. A /compact you type yourself counts too.
 - With Compact + Clear, a new task in a chat that is already past the "long" size is cleared, like any other new task, instead of compacted. Compact only still only compacts.
