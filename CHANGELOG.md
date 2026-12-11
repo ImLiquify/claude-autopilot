@@ -2,6 +2,12 @@
 
 Each version's changes, newest first. Autopilot shows the lines under every version newer than yours when it tells you an update is out ("What's new"). Every version is also a [release](https://github.com/ImLiquify/claude-autopilot/releases) with one-click installers, so you can go back to any of them.
 
+## 0.27.31 (2026-12-11)
+- In the desktop app, Settings no longer pulls you back up while you scroll. The app kept the last thing you clicked (a switch, a button or the ⚙) selected and scrolled back to it every time the band redrew, which happens on every scroll step. A click now leaves nothing selected.
+- The switches stay: Autopilot in the bar and each option in Settings are still on/off switches you click.
+- In VS Code and the phone app, the On/Off word beside each switch is a button you can press. The switch there could not be clicked, so nothing happened.
+- The ⚙ stays under the bar while Settings is open (press it or Done to close Settings).
+
 ## 0.27.20 (2026-12-09)
 - In VS Code, the rows in Settings have room between them (switches and buttons touched the row above).
 - The highlight behind a switch while the pointer is over it is now centred on the switch (it hung below it).

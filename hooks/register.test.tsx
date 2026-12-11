@@ -78,10 +78,16 @@ async function step($: Engine, effort = 'medium', model = 'claude-opus-5-5') {
 
 // The bar's drawn cards, not counting the on/off switch pictures (alt On or Off).
 const cardCount = async (ui: { findAll: (q: never) => Promise<unknown[]> }) => ((await ui.findAll({ type: 'Svg' } as never)) as { props: { alt?: string } }[]).filter(x => !['On', 'Off', ''].includes(x.props.alt ?? '-')).length
+// The desktop band renames its buttons and switch click layers after each press (key~n): an element's key as drawn now.
+const keyOf = async (ui: { findAll: (q: never) => Promise<unknown[]> }, key: string) => {
+  const all = [...((await ui.findAll({ type: 'Button' } as never)) as { key?: string }[]), ...((await ui.findAll({ type: 'Client' } as never)) as { key?: string }[])]
+  return all.find(x => x.key?.replace(/~\d+$/, '') === key)?.key ?? key
+}
 // A switch is pressed by clicking its picture (the Client laid over it); the word beside it is plain text.
-const flip = (ui: { post: (d: never, s?: never) => Promise<void> }, key: string) => ui.post({ press: true } as never, { in: `${key}-hit` } as never)
-const word = async (ui: { find: (q: never) => Promise<unknown> }, key: string) => {
-  return ((await ui.find({ key } as never)) as { text?: string } | undefined)?.text
+const flip = async (ui: { post: (d: never, s?: never) => Promise<void>; findAll: (q: never) => Promise<unknown[]> }, key: string) => ui.post({ press: true } as never, { in: await keyOf(ui, `${key}-hit`) } as never)
+const word = async (ui: { find: (q: never) => Promise<unknown>; findAll: (q: never) => Promise<unknown[]> }, key: string) => {
+  const n = (await ui.find({ key: await keyOf(ui, key) } as never)) as { text?: string; props?: { label?: string } } | undefined
+  return n?.props?.label ?? n?.text
 }
 const switchAlt = async (ui: { findAll: (q: never) => Promise<unknown[]> }) => ((await ui.findAll({ type: 'Svg' } as never)) as { props: { alt?: string } }[]).find(x => x.props.alt === 'On' || x.props.alt === 'Off')?.props.alt
 
@@ -262,7 +268,7 @@ test('banner is live: the card is drawn and the numbers refresh every minute wit
   const w = await boot($, on)
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ plugin: PLUGIN, surface, ...BAND })
-    expect(await ui.find({ key: 'banner' } as never)).toBeDefined()
+    expect(await ui.find({ key: await keyOf(ui, 'banner') } as never)).toBeDefined()
     await ui.unmount()
   }
   const before = w.fetches
@@ -553,10 +559,10 @@ test('coding team: three agent types are registered and /team hands the goal to 
 test('the gear shows the effort buttons in the same row, with no drawing swapped in; picking one closes them', async ($, on) => {
   const w = await boot($, on, { store: {} })
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
-  await ui.press({ key: 'gear' } as never)
+  await ui.press({ key: await keyOf(ui, 'gear') } as never)
   expect(await cardCount(ui)).toBe(2) // only the bar's two cards, nothing swapped in
-  await ui.press({ key: 'high' } as never)
-  expect(await ui.find({ type: 'Button', key: 'high' } as never)).toBeUndefined()
+  await ui.press({ key: await keyOf(ui, 'high') } as never)
+  expect(await ui.find({ type: 'Button', key: await keyOf(ui, 'high') } as never)).toBeUndefined()
   expect(w.store!.maxEffort).toBe('high')
   await ui.unmount()
 })
@@ -564,7 +570,7 @@ test('the gear shows the effort buttons in the same row, with no drawing swapped
 test('All chats in Settings turns Autopilot off everywhere: the card goes, prompts and steps are left alone, and it turns back on', async ($, on) => {
   const w = await boot($, on, { store: {}, answer: 'OPUS HIGH' })
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
-  await ui.press({ key: 'prefs' } as never)
+  await ui.press({ key: await keyOf(ui, 'prefs') } as never)
   await flip(ui, 'p-all')
   expect((await word(ui, 'power'))).toBe('Autopilot · off in all chats')
   expect(w.store!.off).toBe(true)
@@ -584,7 +590,7 @@ test('the Autopilot button turns it off in this chat only; All chats lives in Se
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
   const label = (key: string) => word(ui, key)
   expect(await label('power')).toBe('Autopilot')
-  expect(await ui.find({ key: 'p-all-b' } as never)).toBeUndefined() // only inside Settings
+  expect(await ui.find({ key: await keyOf(ui, 'p-all-b') } as never)).toBeUndefined() // only inside Settings
   await flip(ui, 'power')
   expect(w.store!.off).toBeUndefined() // other chats are untouched
   expect(await label('power')).toBe('Autopilot')
@@ -598,6 +604,7 @@ test('the Autopilot button turns it off in this chat only; All chats lives in Se
   expect(await switchAlt(ui)).toBe('Off')
   await flip(ui, 'power')
   expect(await label('power')).toBe('Autopilot')
+  expect(await switchAlt(ui)).toBe('On')
   expect(await cardCount(ui)).toBe(2)
   await ui.unmount()
 })
@@ -622,22 +629,72 @@ test('the long-chat limit can be turned off in settings', async ($, on) => {
 test('settings: ⚙ beside ＋ opens a card of On/Off options and sizes, saved for every chat; reset puts the defaults back', async ($, on) => {
   const w = await boot($, on, { store: {} })
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
-  expect(await ui.find({ key: 'p-ask-b' } as never)).toBeUndefined()
-  await ui.press({ key: 'prefs' } as never)
+  expect(await ui.find({ key: await keyOf(ui, 'p-ask-b') } as never)).toBeUndefined()
+  await ui.press({ key: await keyOf(ui, 'prefs') } as never)
   expect((await word(ui, 'p-ask-b'))).toBe('Off') // automatic by default
   expect((await word(ui, 'p-stepup-b'))).toBe('On')
   await flip(ui, 'p-ask')
   expect(w.store!.ask).toBe('on')
-  expect((await ui.find({ type: 'Button', key: 'longAt-150000' } as never))?.props.label).toBe('✓ Later')
-  await ui.press({ key: 'longAt-0' } as never)
+  expect((await ui.find({ type: 'Button', key: await keyOf(ui, 'longAt-150000') } as never))?.props.label).toBe('✓ Later')
+  await ui.press({ key: await keyOf(ui, 'longAt-0') } as never)
   expect(w.store!.longAt).toBe(0)
-  expect((await ui.find({ type: 'Button', key: 'longAt-0' } as never))?.props.label).toBe('✓ Never')
+  expect((await ui.find({ type: 'Button', key: await keyOf(ui, 'longAt-0') } as never))?.props.label).toBe('✓ Never')
   await flip(ui, 'p-route')
   expect(w.store!.mode).toBe('off')
-  await ui.press({ key: 'reset-b' } as never)
+  await ui.press({ key: await keyOf(ui, 'reset-b') } as never)
   expect(w.store).toMatchObject({ ask: 'off', longAt: 100_000, mode: 'auto', maxEffort: 'xhigh' })
-  await ui.press({ key: 'prefs-done' } as never)
-  expect(await ui.find({ key: 'p-ask-b' } as never)).toBeUndefined()
+  await ui.press({ key: await keyOf(ui, 'prefs-done') } as never)
+  expect(await ui.find({ key: await keyOf(ui, 'p-ask-b') } as never)).toBeUndefined()
+  await ui.unmount()
+})
+
+test('desktop: Settings options are switches; a click on one flips it, slides it, and Settings stays open', async ($, on) => {
+  const w = await boot($, on, { store: {} })
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  await ui.press({ key: await keyOf(ui, 'prefs') } as never)
+  expect(await ui.find({ type: 'Button', key: await keyOf(ui, 'prefs') } as never)).toBeDefined() // the ⚙ that opened Settings stays
+  const pics = async () => (await ui.findAll({ type: 'Svg' } as never)) as { props: { alt?: string; source?: string } }[]
+  const ons = (await pics()).filter(x => x.props.alt === 'On').length
+  expect(await word(ui, 'p-ask-b')).toBe('Off')
+  await flip(ui, 'p-ask')
+  expect(w.store!.ask).toBe('on')
+  expect((await pics()).filter(x => x.props.alt === 'On').length).toBe(ons + 1)
+  expect((await pics()).filter(x => x.props.source?.includes('animation:sw-move')).length).toBe(1) // only the pressed switch slides
+  expect(await word(ui, 'p-ask-b')).toBe('On')
+  expect(await ui.find({ key: 'prefs-card' } as never)).toBeDefined() // Settings stays open
+  await ui.unmount()
+})
+
+test('desktop: a press renames the band buttons and switch click layers, so the app has nothing clicked to scroll back to; the terminal keeps its keys', async ($, on) => {
+  await boot($, on, { store: {} })
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  const gear = await keyOf(ui, 'prefs')
+  await ui.press({ key: gear } as never)
+  expect(await ui.find({ type: 'Button', key: gear } as never)).toBeUndefined()
+  const hit = await keyOf(ui, 'p-ask-hit')
+  await flip(ui, 'p-ask')
+  expect(await ui.find({ type: 'Client', key: hit } as never)).toBeUndefined()
+  expect(await ui.find({ type: 'Client', key: await keyOf(ui, 'p-ask-hit') } as never)).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: await keyOf(ui, 'prefs') } as never)).toBeDefined()
+  expect(await word(ui, 'p-ask-b')).toBe('On')
+  await ui.unmount()
+  const term = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', ...BAND })
+  await flip(term, 'power')
+  expect(await term.find({ type: 'Client', key: 'power-hit' } as never)).toBeDefined()
+  await term.unmount()
+})
+
+for (const surface of ['terminal', 'vscode', 'mobile'] as const) test(`settings on ${surface}: each option flips and saves, by its switch or, where none is clickable, its On/Off button`, async ($, on) => {
+  const w = await boot($, on, { store: {} })
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface, ...BAND })
+  await ui.press({ key: await keyOf(ui, 'prefs') } as never)
+  const press = (key: string) => (surface === 'terminal' ? flip(ui, key) : ui.press({ key: `${key}-b` } as never))
+  expect(await word(ui, 'p-ask-b')).toMatch(/^(○ )?Off$/)
+  await press('p-ask')
+  expect(w.store!.ask).toBe('on')
+  expect(await word(ui, 'p-ask-b')).toMatch(/^(● )?On$/)
+  await press('p-route')
+  expect(w.store!.mode).toBe('off')
   await ui.unmount()
 })
 
@@ -648,11 +705,11 @@ test('ask first: a card waits; Keep going sends the message here, nothing is com
   expect(r).toMatchObject({ drop: expect.stringContaining('suggests shortening') })
   await w.clock!.advance(1000)
   expect(w.commands).toEqual([])
-  await ui.press({ key: 'keep' } as never)
+  await ui.press({ key: await keyOf(ui, 'keep') } as never)
   await w.clock!.advance(100)
   expect(w.submitted).toContain('Now write a CSV export for the reports screen')
   expect(w.commands).toEqual([])
-  expect(await ui.find({ type: 'Button', key: 'keep' } as never)).toBeUndefined()
+  expect(await ui.find({ type: 'Button', key: await keyOf(ui, 'keep') } as never)).toBeUndefined()
   await ui.unmount()
 })
 
@@ -665,7 +722,7 @@ test('ask first on a move down: Keep going here stays on the chat model, and the
   const r = await say($, 'What does the --force flag of git push do?')
   expect(r).toMatchObject({ drop: expect.stringContaining('suggests shortening') })
   await w.clock!.advance(1000)
-  await ui.press({ key: 'keep' } as never)
+  await ui.press({ key: await keyOf(ui, 'keep') } as never)
   await w.clock!.advance(100)
   expect(w.commands).toEqual([])
   expect(await step($)).toEqual({ model: 'claude-opus-5-5', effort: 'low' })
@@ -683,8 +740,8 @@ test('ask first also covers the move up: a Shorten card, nothing compacted; Keep
   await w.clock!.advance(1000)
   expect(w.commands).toEqual([])
   expect(await ui.find({ type: 'Text', text: /this chat was on Sonnet/ } as never)).toBeDefined()
-  expect(await ui.find({ type: 'Button', key: 'fresh' } as never)).toMatchObject({ props: { label: 'Shorten' } })
-  await ui.press({ key: 'keep' } as never)
+  expect(await ui.find({ type: 'Button', key: await keyOf(ui, 'fresh') } as never)).toMatchObject({ props: { label: 'Shorten' } })
+  await ui.press({ key: await keyOf(ui, 'keep') } as never)
   await w.clock!.advance(100)
   expect(w.submitted).toContain('Plan the architecture of the new payments service') // re-sent by the mod, so not routed again
   expect(w.commands).toEqual([])
@@ -696,7 +753,7 @@ test('ask first, Shorten: the chat is compacted in place and the message continu
   const w = await boot($, on, { store: { ask: 'on' }, answer: 'NORMAL SAME', ctx: 250_000, history: ['Finish the login page validation messages'] })
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
   await say($, 'Now make the error text red under each field')
-  await ui.press({ key: 'fresh' } as never)
+  await ui.press({ key: await keyOf(ui, 'fresh') } as never)
   for (let i = 0; i < 50 && !w.submitted.includes('Now make the error text red under each field'); i++) await w.clock!.advance(10)
   expect(w.commands).toEqual(['compact'])
   await ui.unmount()
@@ -706,7 +763,7 @@ test('ask first, new task: Shorten compacts with the short summary', async ($, o
   const w = await boot($, on, { store: { ask: 'on' }, answer: 'NORMAL NEW', ctx: 150_000, history: ['Finish the login page validation messages'] })
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
   await say($, 'Now write a CSV export for the reports screen')
-  await ui.press({ key: 'fresh' } as never)
+  await ui.press({ key: await keyOf(ui, 'fresh') } as never)
   for (let i = 0; i < 50 && !w.submitted.includes('Now write a CSV export for the reports screen'); i++) await w.clock!.advance(10)
   expect(w.commands).toEqual(['compact'])
   expect(w.compactFocus).toContain('new, unrelated task')
@@ -750,9 +807,9 @@ test('update notice: a newer version on GitHub shows Update, which runs the plug
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
   await w.clock!.advance(10)
   expect(await ui.find({ type: 'Text', text: /Autopilot 0\.15\.0 is out/ } as never)).toBeDefined()
-  await ui.press({ key: 'do-update' } as never)
+  await ui.press({ key: await keyOf(ui, 'do-update') } as never)
   expect(w.graphRuns.some(r => r.startsWith('claude plugin update autopilot@autopilot'))).toBe(true)
-  expect(await ui.find({ type: 'Button', key: 'do-update' } as never)).toBeUndefined()
+  expect(await ui.find({ type: 'Button', key: await keyOf(ui, 'do-update') } as never)).toBeUndefined()
   await ui.unmount()
 })
 
@@ -762,10 +819,10 @@ test('update notice: What\'s new lists the changelog since this version; a copy 
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
   await w.clock!.advance(10)
   expect(await ui.find({ type: 'Text', text: /Shows what changed/ } as never)).toBeUndefined()
-  await ui.press({ key: 'whats-new' } as never)
+  await ui.press({ key: await keyOf(ui, 'whats-new') } as never)
   expect(await ui.find({ type: 'Text', text: /Shows what changed/ } as never)).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /Already installed/ } as never)).toBeUndefined()
-  await ui.press({ key: 'do-update' } as never)
+  await ui.press({ key: await keyOf(ui, 'do-update') } as never)
   const written = Object.entries(w.files).find(([k]) => !k.startsWith('*') && k.replace(/\\/g, '/').endsWith('.claude/settings.json'))?.[1] ?? ''
   expect(written).not.toContain('"ref"')
   expect(JSON.parse(written).extraKnownMarketplaces.autopilot.source).toEqual({ source: 'github', repo: 'ImLiquify/claude-autopilot' })
@@ -796,7 +853,7 @@ test('no update notice when GitHub has the same version or updates are turned of
   const w = await boot($, on, { store: { updates: 'off' }, remote: '0.15.0' })
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
   await w.clock!.advance(10)
-  expect(await ui.find({ type: 'Button', key: 'do-update' } as never)).toBeUndefined()
+  expect(await ui.find({ type: 'Button', key: await keyOf(ui, 'do-update') } as never)).toBeUndefined()
   await ui.unmount()
 })
 
@@ -829,16 +886,16 @@ test('add-ons: graphify is offered once at first run and installed only on a pre
   const w = await boot($, on, { store: {}, hasGraph: false }) // graphify is not in ~/.local/bin
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
   await w.clock!.advance(10)
-  expect((await ui.find({ type: 'Button', key: 'addons-yes' } as never))?.props.label).toBe('Install graphify')
+  expect((await ui.find({ type: 'Button', key: await keyOf(ui, 'addons-yes') } as never))?.props.label).toBe('Install graphify')
   expect(w.graphRuns.some(r => r.includes('graphifyy'))).toBe(false)
-  await ui.press({ key: 'addons-yes' } as never)
+  await ui.press({ key: await keyOf(ui, 'addons-yes') } as never)
   expect(w.graphRuns.some(r => r.startsWith('uv tool install graphifyy'))).toBe(true)
   expect(w.graphRuns.some(r => r.includes('ponytail'))).toBe(false)
   expect(w.writes.some(p => /CLAUDE\.md$/.test(p))).toBe(false) // the rule goes in the system prompt, not the person's file
   expect(w.store!.addonsSeen).toBe(true)
-  expect(await ui.find({ type: 'Button', key: 'addons-yes' } as never)).toBeUndefined()
-  await ui.press({ key: 'prefs' } as never)
-  await ui.press({ key: 'why-b' } as never)
+  expect(await ui.find({ type: 'Button', key: await keyOf(ui, 'addons-yes') } as never)).toBeUndefined()
+  await ui.press({ key: await keyOf(ui, 'prefs') } as never)
+  await ui.press({ key: await keyOf(ui, 'why-b') } as never)
   expect(await ui.find({ type: 'Text', text: /No model picks logged/ } as never)).toBeDefined()
   await ui.unmount()
 })
@@ -919,7 +976,7 @@ test('between turns the mascot looks around, plays an activity, and sleeps after
   expect(await chip()).toMatch(/class="(gtr|pad|rope|jug)0"/)
   for (let i = 0; i < 180; i++) await w.clock!.advance(5_000)
   expect(await chip()).toContain('class="t2 z z1"')
-  await ui.press({ key: 'mini' } as never)
+  await ui.press({ key: await keyOf(ui, 'mini') } as never)
   expect(await chip()).toContain('class="t2 z z1"')
   await ui.unmount()
 })
@@ -929,13 +986,13 @@ test('minimize: Minimize leaves the crab and ring with an Expand button, remembe
   const w = await boot($, on, { store })
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
   await w.clock!.advance(10)
-  expect(await ui.find({ type: 'Button', key: 'expand' } as never)).toBeUndefined()
-  await ui.press({ key: 'mini' } as never)
-  expect(await ui.find({ type: 'Button', key: 'expand' } as never)).toBeDefined()
-  expect(await ui.find({ key: 'power' } as never)).toBeUndefined()
+  expect(await ui.find({ type: 'Button', key: await keyOf(ui, 'expand') } as never)).toBeUndefined()
+  await ui.press({ key: await keyOf(ui, 'mini') } as never)
+  expect(await ui.find({ type: 'Button', key: await keyOf(ui, 'expand') } as never)).toBeDefined()
+  expect(await ui.find({ key: await keyOf(ui, 'power') } as never)).toBeUndefined()
   expect(store.mini).toBe(true)
-  await ui.press({ key: 'expand' } as never)
-  expect(await ui.find({ key: 'power' } as never)).toBeDefined()
+  await ui.press({ key: await keyOf(ui, 'expand') } as never)
+  expect(await ui.find({ key: await keyOf(ui, 'power') } as never)).toBeDefined()
   expect(store.mini).toBe(false)
   await ui.unmount()
 })
@@ -948,24 +1005,24 @@ test('Clean: scan shows findings, turn off runs only on a press, and delete asks
   ], notes: ['x runs on every chat'], names: ['shadcn'], claudeMd: '# rules' }
   const w = await boot($, on, { store: {}, cleanOut: { scan } })
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
-  await ui.press({ key: 'prefs' } as never)
-  await ui.press({ key: 'clean-b' } as never)
+  await ui.press({ key: await keyOf(ui, 'prefs') } as never)
+  await ui.press({ key: await keyOf(ui, 'clean-b') } as never)
   expect(w.cleanRuns).toEqual(['scan lean']) // plugins are listed by name only, so the scan counts names, not descriptions
-  expect((await ui.find({ type: 'Button', key: 'off' } as never))?.props.label).toBe('Turn off 2') // the duplicate still in use is not ticked
-  await ui.press({ key: 'off' } as never)
+  expect((await ui.find({ type: 'Button', key: await keyOf(ui, 'off') } as never))?.props.label).toBe('Turn off 2') // the duplicate still in use is not ticked
+  await ui.press({ key: await keyOf(ui, 'off') } as never)
   expect(w.cleanRuns[1]).toBe('off ["skill:shadcn","plugin:old@mkt"]')
   expect(w.cleanRuns.some(r => r.startsWith('claude'))).toBe(false) // nothing deleted yet
-  await ui.press({ key: 'del' } as never)
+  await ui.press({ key: await keyOf(ui, 'del') } as never)
   expect(w.cleanRuns.slice(2)).toEqual(['claude plugin uninstall old@mkt', 'delete ["skill:shadcn","plugin:old@mkt"]'])
 })
 
 test('Clean: Keep turned off deletes nothing; /clean restore runs the undo', async ($, on) => {
   const w = await boot($, on, { store: {}, cleanOut: { scan: { items: [{ id: 'skill:a', kind: 'skill', name: 'a', reason: 'r', tokens: 1, pick: true }], notes: [], names: [], claudeMd: '' }, restore: { restored: 1 } } })
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
-  await ui.press({ key: 'prefs' } as never)
-  await ui.press({ key: 'clean-b' } as never)
-  await ui.press({ key: 'off' } as never)
-  await ui.press({ key: 'keep' } as never)
+  await ui.press({ key: await keyOf(ui, 'prefs') } as never)
+  await ui.press({ key: await keyOf(ui, 'clean-b') } as never)
+  await ui.press({ key: await keyOf(ui, 'off') } as never)
+  await ui.press({ key: await keyOf(ui, 'keep') } as never)
   expect(w.cleanRuns).toEqual(['scan lean', 'off ["skill:a"]'])
   const r = await $.command.run({ command: 'clean', args: 'restore' } as never)
   expect(String((r as { text?: string }).text)).toContain('Turned back on: 1')
@@ -975,11 +1032,11 @@ test('Clean: the full check shows this month\'s chats, suggests changes, and Fix
   const scan = { items: [], notes: ['The memory index M is about 3k tokens.'], names: [], claudeMd: '', stats: { chats: 10, start: 82_315, long: 6 } }
   const w = await boot($, on, { store: { longAt: 150_000 }, cleanOut: { scan } })
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
-  await ui.press({ key: 'prefs' } as never)
-  await ui.press({ key: 'clean-b' } as never)
+  await ui.press({ key: await keyOf(ui, 'prefs') } as never)
+  await ui.press({ key: await keyOf(ui, 'clean-b') } as never)
   expect(await ui.find({ type: 'Text', text: /about 82k tokens, and 6 went past 150k/ } as never)).toBeDefined()
-  expect(await ui.find({ type: 'Button', key: 'off' } as never)).toBeFalsy() // nothing to turn off
-  await ui.press({ key: 'fix' } as never)
+  expect(await ui.find({ type: 'Button', key: await keyOf(ui, 'off') } as never)).toBeFalsy() // nothing to turn off
+  await ui.press({ key: await keyOf(ui, 'fix') } as never)
   for (let i = 0; i < 20 && !w.submitted.length; i++) await w.clock!.advance(10)
   const sent = w.submitted.at(-1) ?? ''
   expect(sent).toContain('wait for my yes before changing anything')
@@ -1125,14 +1182,14 @@ test('/team and /delegate send the job to the chat once, after the command retur
 test('Clean: a failed scan shows why, and names node only when node is missing', async ($, on) => {
   const w = await boot($, on, { store: {}, cleanFail: 'Cannot create a string longer than 0x1fffffe8 characters' })
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
-  await ui.press({ key: 'prefs' } as never)
-  await ui.press({ key: 'clean-b' } as never)
+  await ui.press({ key: await keyOf(ui, 'prefs') } as never)
+  await ui.press({ key: await keyOf(ui, 'clean-b') } as never)
   const msg = (await ui.find({ type: 'Text', text: /The scan did not run/ } as never))?.text ?? ''
   expect(msg).toContain('The scan did not run: Cannot create a string')
   expect(msg).not.toContain('node')
   w.cleanFail = 'spawn node ENOENT'
-  await ui.press({ key: 'ok' } as never)
-  await ui.press({ key: 'clean-b' } as never)
+  await ui.press({ key: await keyOf(ui, 'ok') } as never)
+  await ui.press({ key: await keyOf(ui, 'clean-b') } as never)
   expect((await ui.find({ type: 'Text', text: /The scan did not run/ } as never))?.text).toContain('It needs node on your PATH')
 })
 
@@ -1340,8 +1397,8 @@ test('Update that leaves the old version in place (a pin it cannot change) is no
   const w = await boot($, on, { store: {}, remote: '0.30.0', updateOut: '✔ autopilot is already at the latest version (0.14.1).' })
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
   await w.clock!.advance(10)
-  await ui.press({ key: 'do-update' } as never)
+  await ui.press({ key: await keyOf(ui, 'do-update') } as never)
   expect(w.graphRuns.some(r => r.startsWith('claude plugin update autopilot@autopilot'))).toBe(true)
-  expect(await ui.find({ type: 'Button', key: 'do-update' } as never)).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: await keyOf(ui, 'do-update') } as never)).toBeDefined()
   await ui.unmount()
 })

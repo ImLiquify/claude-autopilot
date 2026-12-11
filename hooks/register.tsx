@@ -122,6 +122,12 @@ const send = async ($: $T, text: string) => {
   }
 }
 
+// The desktop keeps the keyboard on the button last clicked and, at every redraw (each scroll step is one), focuses it
+// again by its key, which scrolls it back into view: Settings snapped back to that button. Each press on the desktop
+// renames the band's buttons (key~n), so no button with the old key is left to go back to.
+let pressGen = 0
+const pressKey = (surface: string, key: string) => (surface === 'desktop' && pressGen > 0 ? `${key}~${pressGen}` : key)
+
 // Flight recorder: the last 40 prompts and steps of every chat (how each arrived, what the router did), in
 // ~/.claude/autopilot/trace.json. shortcut: two chats writing at the same instant can drop one entry; fine for a debug log.
 const trace = ($: $T, entry: Record<string, unknown>) => void (async () => {
@@ -1058,13 +1064,20 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // A click on a switch: its Client posts, and the press the last drawing left under that switch runs.
+  // A click on a switch: its Client posts, and the press the last drawing left under that switch runs. Like a button press,
+  // it renames the band's buttons and click layers (see pressKey), so the desktop has nothing clicked to scroll back to.
   const switchPresses = new Map<string, () => Promise<void>>()
   on('ui.message', async ($, e, next) => {
     const press = e.module.endsWith('switch-hit.tsx') ? switchPresses.get(`${e.requestId}:${e.element}`) : undefined
     if (!press) return next(e)
+    pressGen += 1
     await press()
     return {}
+  })
+  // A press on the desktop renames the band's buttons from the next drawing on (see pressKey).
+  on('ui.press', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (e.surface === 'desktop') pressGen += 1
+    return next(e)
   })
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
@@ -1077,7 +1090,8 @@ export const register: Register = on => {
     const r = v.route
     // Graphical surfaces draw the card; the terminal keeps the one-line text.
     // Settings: one row of buttons, saved to $.store and read on every step (no model call).
-    const { Button } = ui
+    const { Button: PlainButton } = ui
+    const Button = (p => PlainButton({ ...p, key: pressKey(e.surface, p.key) })) as typeof PlainButton
     // The row above the card holds only buttons, so opening settings never changes its height (no jump).
     const flip = (open: boolean) => () => update($, view, x => ({ ...x, settings: open }))
     // All chats: the shared store, so every chat steps aside (this chat's own switch is kept).
@@ -1093,7 +1107,8 @@ export const register: Register = on => {
     // A switch: the picture shows the state. On the desktop a Client laid over it takes the click, so the switch itself is pressed;
     // where no Client is drawn (phone, editor), the word beside it is the button. The knob slides once after a press.
     const drawsSwitch = 'Svg' in ui
-    const hitsSwitch = drawsSwitch && 'Client' in ui
+    // VS Code and the phone list Client but draw none, so there the word stays the button.
+    const hitsSwitch = drawsSwitch && 'Client' in ui && (e.surface === 'desktop' || e.surface === 'terminal')
     // The switch moves first (its new state drawn at once), then the setting is saved; the real state then matches what is shown.
     const pressSwitch = (key: string, press: () => unknown) => async () => {
       if (drawsSwitch) await update($, view, x => ({ ...x, slide: key, pending: { key, on: !shownOn(key, switchState.get(key) ?? false) } }))
@@ -1107,7 +1122,9 @@ export const register: Register = on => {
       const isOn = shownOn(key, realOn)
       const pic = <ui.Svg key={`${key}-sw`} source={switchSvg(isOn, v.slide === key)} alt={isOn ? 'On' : 'Off'} width={SWITCH_W} height={SWITCH_H} />
       if (!hitsSwitch) return pic
-      switchPresses.set(`${e.requestId}:${key}-hit`, pressSwitch(key, press))
+      // The click layer is renamed after each press too (see pressKey), so the desktop never goes back to a switch it clicked.
+      const hitKey = pressKey(e.surface, `${key}-hit`)
+      switchPresses.set(`${e.requestId}:${hitKey}`, pressSwitch(key, press))
       return (
         <Box key={`${key}-swb`} position="relative">
           {/* The desktop gives a bordered Box a least size of its border's padding, larger than the switch; centred here, any excess spreads evenly round the pill instead of hanging below it. */}
@@ -1116,7 +1133,7 @@ export const register: Register = on => {
           </Box>
           {pic}
           <Box key={`${key}-hitb`} position="absolute" top={0} left={0} width="100%" height="100%">
-            <ui.Client key={`${key}-hit`} module="./switch-hit.tsx" width="100%" height="100%" />
+            <ui.Client key={hitKey} module="./switch-hit.tsx" width="100%" height="100%" />
           </Box>
         </Box>
       )
@@ -1164,21 +1181,15 @@ export const register: Register = on => {
       await $.store.set('mode', mode)
       await update($, view, x => ({ ...x, mode }))
     }
-    // The desktop sends Settings back to its top when a change redraws it; once the change is drawn, the row pressed is scrolled back into view.
-    const stay = (key: string, press: () => unknown) => async () => {
-      try { await press() } finally { if (v.prefsOpen) $.clock.after(80, () => void $.ui.scroll({ in: e.requestId, to: { key }, block: 'center' }).catch(() => undefined)) }
-    }
-    const optRow = (key: string, label: string, isOn: boolean, press0: () => unknown) => {
-      const press = stay(key, press0)
-      return (
-        <Box key={key} flexDirection="row" justifyContent="space-between" alignItems="center" gap={2}>
-          <Text key="label" dimColor={!isOn}>{label}</Text>
-          {drawsSwitch
-            ? <Box key={`${key}-r`} flexDirection="row" alignItems="center" gap={1}>{switchWord(`${key}-b`, shownOn(key, isOn) ? 'On' : 'Off', !shownOn(key, isOn), press)}{switchPic(key, isOn, press)}</Box>
-            : <Button key={`${key}-b`} label={isOn ? '● On' : '○ Off'} plain dimColor={!isOn} onPress={press} />}
-        </Box>
-      )
-    }
+    // Each option in Settings: a switch where pictures are drawn, else an On/Off button. A press saves the setting and nothing else moves.
+    const optRow = (key: string, label: string, isOn: boolean, press: () => unknown) => (
+      <Box key={key} flexDirection="row" justifyContent="space-between" alignItems="center" gap={2}>
+        <Text key="label" dimColor={!isOn}>{label}</Text>
+        {drawsSwitch
+          ? <Box key={`${key}-r`} flexDirection="row" alignItems="center" gap={1}>{switchWord(`${key}-b`, shownOn(key, isOn) ? 'On' : 'Off', !shownOn(key, isOn), press)}{switchPic(key, isOn, press)}</Box>
+          : <Button key={`${key}-b`} label={isOn ? '● On' : '○ Off'} plain dimColor={!isOn} onPress={async () => { await press() }} />}
+      </Box>
+    )
     // Clean: the scan's findings, each ticked or not; Turn off, then a second question before anything is deleted.
     const cl = v.clean
     const pickClean = (id: string) => () => setClean($, c => c && { ...c, picked: c.picked.includes(id) ? c.picked.filter(x => x !== id) : [...c.picked, id] })
@@ -1236,7 +1247,7 @@ export const register: Register = on => {
           <Box key="line" flexDirection="row" justifyContent="space-between" alignItems="center" gap={2} flexWrap="wrap">
             <Text key="label">{c.label}</Text>
             <Box key="opts" flexDirection="row" gap={2} alignItems="center">
-              {c.options.map(([name, n]) => <Button key={`${c.key}-${n}`} label={n === value ? `✓ ${name}` : name} plain dimColor={n !== value} onPress={stay(`c-${c.key}`, setSize(c.key, n))} />)}
+              {c.options.map(([name, n]) => <Button key={`${c.key}-${n}`} label={n === value ? `✓ ${name}` : name} plain dimColor={n !== value} onPress={setSize(c.key, n)} />)}
             </Box>
           </Box>
           <Text key="help" size="footnote" dimColor>{c.plain ? CHOICE_HINT[c.key] : `${value === 0 ? 'Never.' : `At about ${L.sizeText(value)}.`} ${CHOICE_HINT[c.key] ?? ''}`}</Text>
@@ -1271,25 +1282,25 @@ export const register: Register = on => {
           <Box key="why" flexDirection="column">
             <Box key="line" flexDirection="row" justifyContent="space-between" alignItems="center" gap={2}>
               <Text key="label">Why each message got its model</Text>
-              <Button key="why-b" label={v.why ? 'Hide' : 'Show'} plain onPress={stay('why-b', async () => { const why = v.why ? undefined : await whyNow($); await update($, view, x => ({ ...x, why })) })} />
+              <Button key="why-b" label={v.why ? 'Hide' : 'Show'} plain onPress={async () => { const why = v.why ? undefined : await whyNow($); await update($, view, x => ({ ...x, why })) }} />
             </Box>
             {v.why && v.why.split('\n').map((line, k) => <Text key={`w${k}`} size="footnote">{line}</Text>)}
           </Box>,
           <Box key="clean" flexDirection="column">
             <Box key="line" flexDirection="row" justifyContent="space-between" alignItems="center" gap={2}>
               <Text key="label">Check what uses tokens</Text>
-              <Button key="clean-b" label={v.clean?.phase === 'scanning' ? 'Checking…' : 'Clean'} plain onPress={stay('clean-b', async () => { if (v.clean?.phase !== 'scanning') await runClean($) })} />
+              <Button key="clean-b" label={v.clean?.phase === 'scanning' ? 'Checking…' : 'Clean'} plain onPress={async () => { if (v.clean?.phase !== 'scanning') await runClean($) }} />
             </Box>
             <Text key="help" size="footnote" dimColor>{`Every new chat starts with about ${Math.round(baseCtx / 1000)}k tokens of plugins, skills and tools. Nothing changes until you choose.`}</Text>
             {cleanCard}
           </Box>,
           ...ADDONS.map(a => {
             const has = !!v.addons?.[a.key], busy = v.addonBusy === a.key
-            return toolRow(`a-${a.key}`, `Add-on: ${a.label}`, <Button key={`addon-${a.key}`} label={has ? '✓ Installed' : busy ? 'Installing…' : 'Install'} plain dimColor={has} onPress={stay(`addon-${a.key}`, async () => { if (!has && !v.addonBusy) await installAddon($, a.key) })} />, a.help)
+            return toolRow(`a-${a.key}`, `Add-on: ${a.label}`, <Button key={`addon-${a.key}`} label={has ? '✓ Installed' : busy ? 'Installing…' : 'Install'} plain dimColor={has} onPress={async () => { if (!has && !v.addonBusy) await installAddon($, a.key) }} />, a.help)
           }),
         ])}
         <Box key="reset" flexDirection="row" justifyContent="flex-end">
-          <Button key="reset-b" label="Reset to defaults" plain dimColor onPress={stay('reset-b', () => resetPrefs($))} />
+          <Button key="reset-b" label="Reset to defaults" plain dimColor onPress={() => resetPrefs($)} />
         </Box>
       </Box>
     )
@@ -1343,10 +1354,10 @@ export const register: Register = on => {
         </Box>
       </Box>
     )
-    // The ⚙ row under the bar opens Settings; always shown so Settings is one click away.
-    const gearRow = !v.prefsOpen && (
+    // The ⚙ row under the bar opens and closes Settings. It stays while Settings is open, as before the switch pictures, so the button just pressed never vanishes.
+    const gearRow = (
       <Box key="gear-row" flexDirection="row" justifyContent="flex-end">
-        <Button key="prefs" label="⚙" plain dimColor onPress={openPrefs} />
+        <Button key="prefs" label="⚙" plain dimColor={!v.prefsOpen} onPress={openPrefs} />
       </Box>
     )
     const cleanOut = v.prefsOpen ? null : cleanCard // open Settings shows the findings under its Clean button
