@@ -201,7 +201,7 @@ test('/why lists this chat\'s picks in plain words, and says so when there are n
     { event: 'shorten', chat: 'abc', reason: '🗜️ Shortening this chat: new task' },
     { event: 'prompt', chat: 'abc', routed: true, text: 'plan it' }, { event: 'routed', chat: 'abc', route: null },
   ]
-  expect(L.whyText(rows, 'abc')).toBe('"fix the typo" → Sonnet · medium (quick task)\nShortened the chat: Shortening this chat: new task\n"plan it" → your own model and effort')
+  expect(L.whyText(rows, 'abc')).toBe('"fix the typo" → Sonnet Medium (quick task)\nShortened the chat: Shortening this chat: new task\n"plan it" → your own model and effort')
   expect(L.whyText(rows, 'zzz')).toContain('No model picks')
 })
 
@@ -230,13 +230,13 @@ test('hand-off: the check word, when a helper is worth it, the cost comparison a
   expect(L.worthHanding('expert', 40_000, 'opus')).toBe(true)
   const u = { input_tokens: 0, output_tokens: 10_000, cache_read_input_tokens: 500_000, cache_creation_input_tokens: 50_000 }
   const near = (a: number, b: number) => expect(Math.abs(a - b) < 0.01).toBe(true)
-  // Sonnet helper, 25 steps, 150k Opus chat: 0.40 for the helper plus 0.19 of the chat's own work, against 2.7 in the chat.
+  // Sonnet helper, 25 steps, 150k Opus chat: 0.35 for the helper plus 0.09 of the chat's own work, against 1.37 in the chat.
   const w = L.handResult(u, 'sonnet', 'opus', 25, 150_000)
-  near(w.cost, 0.5875)
-  expect(w.saved).toBeGreaterThan(1.5)
+  near(w.cost, 0.44)
+  expect(w.saved).toBeGreaterThan(0.85)
   // Opus helper: same prices, the saving is the re-reading alone, less the helper's start-up.
   const x = L.handResult(u, 'opus', 'opus', 25, 150_000)
-  near(x.saved, 1.875 - 0.1 - 0.1875)
+  near(x.saved, 0.75 - 0.08 - 0.09)
   // One step: the start-up is not paid back.
   expect(L.handResult({ ...u, cache_read_input_tokens: 0, output_tokens: 300 }, 'opus', 'opus', 1, 60_000).saved).toBeLessThan(0)
   let t: L.HandTally | undefined
@@ -245,6 +245,36 @@ test('hand-off: the check word, when a helper is worth it, the cost comparison a
   t = L.tallyHand(t, -0.3)
   expect(t!.paused).toBe(true)
   expect(t!.n).toBe(6)
+})
+
+test('swarm: the check word, who leads it, the note, the words in the bar and the count', async () => {
+  expect(L.parseHand('OPUS HIGH SWARM')).toBe('swarm')
+  expect(L.parseHand('sonnet medium swarm NEW')).toBe('swarm')
+  const r = (family: L.Family, effort: L.Effort): L.Route => ({ family, effort, reason: 'x' })
+  // Opus at least, high effort at least: the split and the briefs decide the result. Never moved down.
+  expect(L.swarmLead(r('sonnet', 'low'))).toMatchObject({ family: 'opus', effort: 'high' })
+  expect(L.swarmLead(r('opus', 'xhigh'))).toMatchObject({ family: 'opus', effort: 'xhigh' })
+  expect(L.swarmLead(r('fable', 'medium'))).toMatchObject({ family: 'fable', effort: 'high' })
+  const note = L.swarmNote(3)
+  for (const s of [L.SWARM_MARK, 'Split it into 2 to 3 parts', 'autopilot:worker once per part, all in one message', 'no two parts change the same file', 'check the whole yourself', 'Do it yourself instead']) expect(note).toContain(s)
+  expect(L.swarmText({ n: 4, left: 3 })).toBe('swarm: 3 of 4 helpers working')
+  expect(L.swarmText({ n: 1, left: 1 })).toBe('swarm: 1 of 1 helper working')
+  expect(L.swarmResult(3, 60, 1, 2)).toBe('3 helpers did 60 steps for about 50% less than doing them in this chat.')
+  expect(L.swarmResult(1, 2, 3, 2)).toBe('1 helper did 2 steps for about 50% more than doing them in this chat.')
+  expect(L.swarmResult(0, 0, 0, 0)).toContain('about 0% less')
+})
+
+test('swarm: a job Sonnet would have done is measured at Sonnet prices, with the Opus lead counted as extra', async () => {
+  const u = { input_tokens: 0, output_tokens: 10_000, cache_read_input_tokens: 500_000, cache_creation_input_tokens: 50_000 }
+  const opusJob = L.handResult(u, 'sonnet', 'opus', 25, 50_000), sonnetJob = L.handResult(u, 'sonnet', 'sonnet', 25, 50_000, 'opus')
+  expect(sonnetJob.cost).toBe(opusJob.cost) // the same helper, briefed and checked by the same Opus chat
+  expect(sonnetJob.solo).toBeLessThan(opusJob.solo * 0.6)
+  expect(L.handResult(u, 'sonnet', 'sonnet', 25, 50_000).cost).toBeLessThan(sonnetJob.cost)
+})
+
+test('/why shows what a swarm took', async () => {
+  const text = L.whyText([{ chat: 'a', event: 'swarm', helpers: 4, steps: 80, cost: 1, solo: 1.5 }, { chat: 'b', event: 'swarm', helpers: 9, steps: 1, cost: 1, solo: 1 }], 'a')
+  expect(text).toBe('Swarm: 4 helpers did 80 steps for about 33% less than doing them in this chat.')
 })
 
 test('long counts the chat above a bare start only', async () => {
@@ -266,18 +296,80 @@ test('the next activity is random but never the one just played', async () => {
   expect(new Set([0, 0.3, 0.6, 0.999].map(r => L.pickAct(undefined, r))).size).toBe(4)
 })
 
-test('cost per message: the 5-hour move between typed messages, on and off apart; a new window, a long gap or a drop counts nothing', () => {
-  const r = (pct: number, at: number, side: L.Side = 'on', resetsAt = 'R1'): L.Reading => ({ pct, at, side, resetsAt })
-  let t = L.tallyCost(undefined, undefined, r(10, 0))
-  expect(t).toEqual(L.freshTally())
-  t = L.tallyCost(t, r(10, 0), r(11, 60_000))
-  t = L.tallyCost(t, r(11, 60_000, 'off'), r(13, 120_000, 'off'))
-  expect(t).toEqual({ on: { n: 1, sum: 1 }, off: { n: 1, sum: 2 } })
-  expect(L.tallyCost(t, r(13, 0), r(14, 31 * 60_000))).toEqual(t) // time away
-  expect(L.tallyCost(t, r(13, 0), r(1, 60_000, 'on', 'R2'))).toEqual(t) // a new window
-  expect(L.costLine(undefined)).toContain('Not measured yet')
-  expect(L.costLine({ on: { n: 4, sum: 2 }, off: { n: 0, sum: 0 } })).toBe('With Autopilot on: 0.50% of your 5-hour limit per message (4 messages). Turn Autopilot off for a few messages to compare.')
-  expect(L.costLine(t)).toBe('With Autopilot on: 1.00% of your 5-hour limit per message (1 message). With Autopilot off: 2.00% of your 5-hour limit per message (1 message).')
+test('cost per step: list prices, with each model\'s own price for re-read text', () => {
+  const near = (a: number, b: number) => expect(Math.abs(a - b) < 1e-9).toBe(true)
+  const u = { input_tokens: 1000, output_tokens: 1000, cache_read_input_tokens: 100_000, cache_creation_input_tokens: 10_000 }
+  near(L.costOf(u, 'opus'), 0.004 + 0.02 + 0.02 + 0.08)
+  near(L.costOf(u, 'fable'), 0.008 + 0.04 + 0.02 + 0.16)
+  near(L.costOf({ ...u, ephemeral_5m_input_tokens: 10_000 }, 'opus'), 0.004 + 0.02 + 0.02 + 0.05)
+  near(L.costOf({ ...u, cache_read_input_tokens: 10_000 }, 'haiku'), 0.0001 + 0.0005 + 0.0001 + 0.002)
+  near(L.costOf(u, 'haiku'), 5 * (0.0001 + 0.0005 + 0.001 + 0.002)) // a prompt over 100k costs five times as much
+})
+
+test('before and now: like against like, a change only with enough messages, and the usual mix', async () => {
+  const since = new Date(2026, 11, 22, 12).getTime(), T = (n: number, usd: number, sec: number) => ({ n, usd: n * usd, sec: n * sec }), none = T(0, 0, 0)
+  expect(L.compareNote(undefined)).toBe('Reading your chats…')
+  const before = [T(10, 0.3, 30), T(10, 1, 180), T(5, 3.4, 840)]
+  const start = { since, before, now: [none, none, none] }
+  expect(L.compareRows(start)).toEqual([
+    { label: 'Quick (up to 5 steps)', before: '$0.30 · 30s', now: '–', change: '–' },
+    { label: 'Medium (6 to 24)', before: '$1.00 · 3 min', now: '–', change: '–' },
+    { label: 'Big (25 or more)', before: '$3.40 · 14 min', now: '–', change: '–' },
+  ])
+  expect(L.compareNote(start)).toContain('Before: the 30 days up to 22 Dec. Now: fills in as you work with Autopilot on.')
+  const some = { since, before, now: [T(6, 0.24, 33), T(2, 0.5, 90), none] }
+  expect(L.compareRows(some).map(r => r.change)).toEqual(['−20% · +10%', '2 of 5 messages', '–'])
+  expect(L.compareNote(some)).toContain('since then, with Autopilot on')
+  // Mostly quick messages now: the mix row still weighs each size as before, so 3 + 10 + 17 becomes 2.4 + 10 + 10.2.
+  const full = L.compareRows({ since, before, now: [T(500, 0.24, 30), T(5, 1, 180), T(5, 2.04, 504)] })
+  expect(full[3]).toEqual({ label: 'Your usual mix', before: '$1.20 · 4 min', now: '$0.90 · 3 min', change: '−25% · −27%' })
+  expect(full[1]!.change).toBe('same · same')
+})
+
+test("the app's usage card: its figures, a limit it leaves out, and answers that say nothing", async () => {
+  const card = (windows: unknown, status = 'ok') => JSON.stringify({ plan: { status, plan: 'Pro', windows } })
+  const R5 = '2026-12-22T09:00:00.000Z', R7 = '2026-12-24T06:00:00.000Z'
+  expect(L.parseAppUsage(card([{ label: '5-hour limit', percentUsed: 47, resetsAt: R5 }, { label: 'Weekly · Opus', percentUsed: 12, resetsAt: R7 }, { label: 'Weekly · all models', percentUsed: 61, resetsAt: R7 }])))
+    .toEqual({ five: { pct: 47, resetsAt: R5 }, week: { pct: 61, resetsAt: R7 } })
+  expect(L.parseAppUsage(card([{ label: 'Weekly · all models', percentUsed: 61, resetsAt: null }]))).toEqual({ five: { pct: 0 }, week: { pct: 61, resetsAt: undefined } })
+  for (const bad of ['', 'nope', 'null', '{}', card([], 'unavailable'), card([]), card('x'), card([{ label: '5-hour limit', percentUsed: null }, null])]) expect(L.parseAppUsage(bad)).toBeUndefined()
+})
+
+test("usage: the app's figure stands against a chat's own, and a reading of unknown age only fills an empty bar", async () => {
+  const app = { pct: 0, at: 1_000, api: true, app: true }, own = { pct: 47, resetsAt: '2026-12-22T09:00:00Z', at: 60_000 }
+  expect(L.merge(app, own)).toBe(app)
+  expect(L.merge(own, app)).toBe(app)
+  expect(L.merge(app, { ...own, at: 1_000 + L.APP_HOLDS })?.pct).toBe(47) // the app went quiet: the chat's own newer figure counts again
+  expect(L.merge(app, { pct: 3, at: 2_000, api: true })?.pct).toBe(3)
+  const old = { pct: 80, resetsAt: '2026-12-22T09:00:00Z' }
+  expect(L.merge({ ...own, pct: 5 }, old)?.pct).toBe(5)
+  expect(L.merge(old, { ...own, pct: 5 })?.pct).toBe(5)
+  expect(L.merge(undefined, old)).toBe(old)
+})
+
+test('model names carry the version, from any form of the id', () => {
+  for (const [id, name] of [['claude-opus-5-6', 'Opus 5.6'], ['claude-opus-5-6[1m]', 'Opus 5.6'], ['claude-fable-5-2', 'Fable 5.2'], ['claude-haiku-4-5-20251001', 'Haiku 4.5'], ['claude-opus-4-20250514', 'Opus 4'],
+    ['claude-3-5-sonnet-20241022', 'Sonnet 3.5'], ['global.anthropic.claude-opus-5-6', 'Opus 5.6'], ['anthropic.claude-sonnet-4-5-20250929-v1:0', 'Sonnet 4.5'], ['claude-sonnet-10-12', 'Sonnet 10.12'], ['opus', 'Opus'], ['gpt-x', 'gpt-x']] as const) expect(L.modelName(id)).toBe(name)
+  expect(L.modelName(undefined)).toBe('?')
+  expect(['low', 'medium', 'high', 'xhigh', 'max', undefined].map(L.effortName)).toEqual(['Low', 'Medium', 'High', 'Extra', 'Max', ''])
+})
+
+test('the lock words: alone or in front of a message, any capitals; look-alikes are normal messages', () => {
+  expect(L.parseLock('?Fable')).toEqual({ do: 'lock', family: 'fable', text: '' })
+  expect(L.parseLock('  ?OPUS plan my launch ')).toEqual({ do: 'lock', family: 'opus', text: 'plan my launch' })
+  expect(L.parseLock('?model sonnet')).toEqual({ do: 'lock', family: 'sonnet', text: '' })
+  expect(L.parseLock('?model')).toEqual({ do: 'help', text: '' })
+  expect(L.parseLock('?on')).toEqual({ do: 'unlock', text: '' })
+  expect(L.parseLock('?on fix the bug', true)).toEqual({ do: 'unlock', text: 'fix the bug' })
+  for (const s of ['?what is this', '?opuses', '?on the way home', '? fable', 'is it ?fable', '?', '??fable', '?once more', '?model of the car', '?fable?']) expect(L.parseLock(s)).toBeUndefined()
+})
+
+test('stuck while the person locked a model: only the effort rises, on any model', () => {
+  const r = (family: L.Family, effort: L.Effort): L.Route => ({ family, effort, tier: 'NORMAL', reason: 'x' })
+  for (const f of ['haiku', 'sonnet', 'opus', 'fable'] as const) {
+    expect(L.escalate(r(f, 'low'), 'stuck', true)).toMatchObject({ family: f, effort: 'high' })
+    expect(L.escalate(r(f, 'high'), 'stuck', true)).toBeNull()
+  }
 })
 
 test('start texts wrapped in hook JSON are cut too; other JSON context stays', () => {
@@ -319,4 +411,17 @@ test('trimOutput on Windows and colored output: CRLF lines keep their text, colo
   expect(L.trimOutput('')).toEqual({ text: '', cut: 0 })
   const warn = Array(100).fill('npm WARN deprecated left-pad@1.0.0').join('\n')
   expect(L.trimOutput(warn).text).toBe(warn) // warnings are never collapsed
+})
+
+test('the newer of the menu and the short name wins; a bigger chat size, a pinned id and an unknown version are left alone', () => {
+  const at = (session: string | undefined, newest?: string, want = 'opus') => L.modelFor(want, session, newest)
+  expect(at('claude-opus-5-6', 'claude-opus-5-7')).toBe('opus')
+  expect(at('claude-opus-5-9', 'claude-opus-5-10')).toBe('opus')
+  expect(at('claude-opus-5-6', 'claude-opus-6')).toBe('opus')
+  expect(at('claude-opus-4-1-20250805', 'claude-opus-5-6')).toBe('opus')
+  for (const n of ['claude-opus-5-6', 'claude-opus-5-5', 'claude-sonnet-9-9', 'opus', '', undefined]) expect(at('claude-opus-5-6', n)).toBe('claude-opus-5-6')
+  expect(at('claude-opus-5-6[1m]', 'claude-opus-5-7')).toBe('claude-opus-5-6[1m]')
+  expect(at('opus', 'claude-opus-5-7')).toBe('opus')
+  expect(at('claude-opus-5-6', 'claude-opus-5-7', 'claude-opus-5-5')).toBe('claude-opus-5-5')
+  expect(at('claude-sonnet-5-6', 'claude-opus-5-7')).toBe('opus')
 })

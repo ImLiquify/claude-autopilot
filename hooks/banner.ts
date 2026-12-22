@@ -5,16 +5,16 @@ import type { ApView } from '../types'
 import * as L from './logic'
 
 export type Meter = { label: string; pct?: number; sub: string }
-export type Chip = { title: string; sub: string; locked: boolean; extra: boolean }
+export type Chip = { title: string; sub: string; locked: boolean } // locked: by the person (?fable), not Autopilot staying on a model
 
 const W = 730
 const H = 72
-const FONT = `font-family="Segoe UI Variable, Segoe UI, system-ui, -apple-system, sans-serif"`
+export const FONT = `font-family="Segoe UI Variable, Segoe UI, system-ui, -apple-system, sans-serif"`
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
 const tone = (p: number) => (p >= 85 ? '#e5484d' : p >= 65 ? '#f0a43a' : '#d97757')
 
-const STYLE = `<style>
+export const STYLE = `<style>
 .card{fill:#fbfaf7;stroke:#e6e1d6}.t1{fill:#26241f}.t2{fill:#6f6b62}.trkf{fill:#ebe6dc}.div{stroke:#e6e1d6}.trk{stroke:#ebe6dc}
 @media (prefers-color-scheme: dark){.card{fill:#262522;stroke:#38362f}.t1{fill:#efede7}.t2{fill:#a8a49a}.trkf{fill:#3a3833}.div{stroke:#38362f}.trk{stroke:#3a3833}}
 .num{font-variant-numeric:tabular-nums}
@@ -245,7 +245,7 @@ const mascot = (pose: Pose) => {
   return `<g transform="translate(0 ${TOP})">${art}</g>`
 }
 // The canvas placed with its top-left corner at (x, y), each block u pixels.
-const robot = (x: number, y: number, pose: Pose, u: number) =>
+export const robot = (x: number, y: number, pose: Pose, u: number) =>
   `<g transform="translate(${x} ${y}) scale(${u})" shape-rendering="crispEdges">${mascot(pose)}</g>`
 
 const lockIcon = (x: number, y: number) => `<g transform="translate(${x} ${y})" fill="none" stroke="#d97757" stroke-width="1.6" stroke-linecap="round">
@@ -271,16 +271,13 @@ ${body}
 export const bannerSvg = (chip: Chip, session: Meter, week: Meter, tokens: string, pose: Pose = 'idle'): [chip: string, usage: string] => {
   const sub = chip.locked ? `${lockIcon(96, 39)}<text class="t2" x="111" y="50" font-size="12" ${FONT}>${esc(clip(chip.sub, 30))}</text>`
     : `<text class="t2" x="96" y="50" font-size="12" ${FONT}>${esc(clip(chip.sub, 32))}</text>`
-  const titleW = Math.min(150, chip.title.length * 8.6)
-  const extra = chip.extra ? `<rect x="${96 + titleW + 10}" y="19" width="76" height="18" rx="9" fill="#d97757" opacity=".14"/>
-<text x="${96 + titleW + 48}" y="31.5" text-anchor="middle" font-size="11" font-weight="600" fill="#c2643f" ${FONT}>Extra effort</text>` : ''
   return [
     card(CARD_W, `${robot(12, 24 - TOP * 4, pose, 4)}
-<text class="t1" x="96" y="32" font-size="15" font-weight="600" letter-spacing="-0.15" ${FONT}>${esc(clip(chip.title, 20))}</text>${extra}
+<text class="t1" x="96" y="32" font-size="15" font-weight="600" letter-spacing="-0.15" ${FONT}>${esc(clip(chip.title, 22))}</text>
 ${sub}`),
     card(CARD_W, `${bar(24, session)}
 ${bar(42, week)}
-<text class="t2 num" x="16" y="60" font-size="11.5" ${FONT}>${esc(clip(tokens, 52))}</text>`),
+<text class="t2 num" x="16" y="60" font-size="11.5" ${FONT}>${esc(clip(tokens, 60))}</text>`),
   ]
 }
 
@@ -291,9 +288,9 @@ const mini = (w: number, body: string, h = 24) => `<svg xmlns="http://www.w3.org
 // The same canvas as the full card on 3.2px blocks (4 screen pixels at 125% Windows scaling), the model beside it.
 // The other pieces are 24 tall and the row centres them against it.
 const MINI_U = 3.2
-export const miniCrab = (title: string, pose: Pose = 'idle') => {
-  const t = clip(title, 24), x = CANVAS_W * MINI_U + 4
-  return mini(Math.round(x + 12 + t.length * 7.5), `${robot(0, 0, pose, MINI_U)}
+export const miniCrab = (title: string, pose: Pose = 'idle', locked = false) => {
+  const t = clip(title, 24), art = CANVAS_W * MINI_U + 4, x = art + (locked ? 16 : 0)
+  return mini(Math.round(x + 12 + t.length * 7.5), `${robot(0, 0, pose, MINI_U)}${locked ? lockIcon(art, +(TOP * MINI_U + 3).toFixed(1)) : ''}
 <text class="t1" x="${x}" y="${+(TOP * MINI_U + 14).toFixed(1)}" font-size="13" font-weight="600" ${FONT}>${esc(t)}</text>`, +(CANVAS_H * MINI_U).toFixed(1))
 }
 
@@ -315,11 +312,32 @@ export const miniTokens = (tokens: string) => {
 export const MINI_DIVIDER = `<svg xmlns="http://www.w3.org/2000/svg" width="1" height="24" viewBox="0 0 1 24">${STYLE}<line class="div" x1="0.5" y1="5" x2="0.5" y2="19" stroke-width="1"/></svg>`
 
 // ---------- What the banner says, from the route and usage state (the terminal draws these as text).
+// The model with its version: the one that really answered in this chat, else the version that model last answered with (any chat), else the bare name.
+export const shownModel = (v: ApView): string => {
+  const want = v.pin ?? (v.route && v.lock === undefined && v.mode !== 'off' ? v.route.family : undefined)
+  const used = v.used?.id ?? v.used?.model
+  if (want && L.familyOf(v.used?.model) !== want) return v.ids?.[want] ?? want
+  const f = L.familyOf(used)
+  return used && f && !/\d/.test(used) ? v.ids?.[f] ?? used : used ?? ''
+}
+// "Opus 5.6 Medium"
+export const modelTitle = (v: ApView) => `${L.modelName(shownModel(v))} ${L.effortName(String(v.route?.effort ?? v.used?.effort ?? ''))}`.trim()
+
 export const routeLine = (v: ApView) =>
-  v.mode === 'off' ? 'Routing off'
-  : v.lock !== undefined ? `🔒 ${L.modelName(v.used?.model)} · ${v.route?.effort ?? v.used?.effort ?? ''} (locked: switching would re-read ${Math.round(v.lock / 1000)}k tokens)`
-  : v.route ? `${L.modelName(v.route.family)} · ${v.route.effort} · ${v.route.reason}`
-  : v.used ? `${L.modelName(v.used.model)} · ${v.used.effort ?? ''}` : 'Waiting for your first message'
+  v.swarm ? `${v.pin ? '🔒 ' : ''}${modelTitle(v)} · ${L.swarmText(v.swarm)}`
+  : v.pin ? `🔒 ${modelTitle(v)} · locked in this chat`
+  : v.mode === 'off' ? 'Routing off'
+  : v.lock !== undefined ? `${modelTitle(v)} · staying on this model (switching would re-read ${Math.round(v.lock / 1000)}k tokens)`
+  : v.route ? `${modelTitle(v)} · ${v.route.reason}`
+  : v.used ? modelTitle(v) : 'Waiting for your first message'
+
+// The line under the bar: how to lock a model in this chat, or what is locked and how to go back. The terminal keeps "?" for its own help, so it names /lock.
+export const lockHint = (v: ApView, terminal = false) => {
+  if (!v.pin) return terminal ? 'Lock a model in this chat: /lock fable, opus, sonnet or haiku' : 'Lock a model in this chat: ?fable ?opus ?sonnet ?haiku'
+  // A model saves the whole chat the first time it reads it, so say so when that is a lot.
+  const moves = v.used && L.familyOf(v.used.model) !== v.pin && (v.ctx ?? 0) >= 60_000
+  return `🔒 ${modelTitle(v)}, locked in this chat. Type ${terminal ? '/lock off' : '?on'} for Autopilot${moves ? `. Your next message makes it read this whole chat once (about ${Math.round(v.ctx! / 1000)}k tokens)` : ''}`
+}
 
 // down: the usage reads keep failing. A reading over 10 minutes old is then not shown as if it were current.
 const unavailable = (w: L.Window | undefined, now: number, down?: boolean) => !!down && (!w?.at || now - w.at > 600_000)
@@ -332,13 +350,13 @@ export const usageText = (label: string, w: L.Window | undefined, now: number, d
 }
 
 export const chipOf = (v: ApView): Chip => {
-  const effort = v.route?.effort ?? v.used?.effort ?? ''
-  const name = v.route && v.lock === undefined && v.mode !== 'off' ? L.modelName(v.route.family) : L.modelName(v.used?.model)
-  const title = `${name} · ${effort}`
-  if (v.mode === 'off') return { title, sub: 'routing off: your own model', locked: false, extra: false }
-  if (v.lock !== undefined) return { title, sub: `locked: a switch re-reads ${Math.round(v.lock / 1000)}k`, locked: true, extra: effort === 'xhigh' }
-  if (v.route) return { title, sub: v.route.reason, locked: false, extra: effort === 'xhigh' }
-  return v.used ? { title, sub: 'your model', locked: false, extra: false } : { title: 'Autopilot', sub: 'waiting for your first message', locked: false, extra: false }
+  const title = modelTitle(v)
+  if (v.swarm) return { title, sub: L.swarmText(v.swarm), locked: !!v.pin }
+  if (v.pin) return { title, sub: 'locked in this chat', locked: true }
+  if (v.mode === 'off') return { title, sub: 'routing off: your own model', locked: false }
+  if (v.lock !== undefined) return { title, sub: `staying: a switch re-reads ${Math.round(v.lock / 1000)}k`, locked: false }
+  if (v.route) return { title, sub: v.route.reason, locked: false }
+  return v.used ? { title, sub: 'your model', locked: false } : { title: 'Autopilot', sub: 'waiting for your first message', locked: false }
 }
 
 export const meterOf = (label: string, w: L.Window | undefined, now: number, down?: boolean): Meter => {

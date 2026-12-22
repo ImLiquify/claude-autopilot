@@ -5,8 +5,8 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue" alt="License: MIT"/></a>
   <img src="https://img.shields.io/badge/Claude%20Code-plugin-d97757" alt="Claude Code plugin"/>
-  <img src="https://img.shields.io/badge/version-0.27.31-informational" alt="Version 0.27.31"/>
-  <img src="https://img.shields.io/badge/tests-103%20passing-brightgreen" alt="103 tests passing"/>
+  <img src="https://img.shields.io/badge/version-0.32.0-informational" alt="Version 0.32.0"/>
+  <img src="https://img.shields.io/badge/tests-1606%20passing-brightgreen" alt="1606 tests passing"/>
 </p>
 
 <p align="center">
@@ -22,9 +22,12 @@ Autopilot fixes that automatically. Install it once and keep working the way you
 
 - **Right effort, every message.** A small Sonnet check (about 700 tokens) rates each request. Routine work runs on **Sonnet** and hard problems on **Opus**, each at the effort it needs.
 - **Cheap search helpers.** Explore and search subagents run on Haiku: they only find and list, and the main chat does the thinking. Other helpers keep their own model.
-- **Cache-friendly by design.** In long chats the model is locked so the prompt cache is never thrown away.
+- **Cache-friendly by design.** In long chats Autopilot stays on one model, so the prompt cache is never thrown away.
+- **Your model when you want it.** Type `?fable` (or `?opus`, `?sonnet`, `?haiku`) to lock a model in one chat, and `?on` to hand it back.
+- **Off is really off.** One switch, and Claude Code runs as if Autopilot were not installed.
 - **Always know where you stand.** Your 5-hour and weekly limits, with reset times, live above the prompt.
-- **Your choice, feature by feature.** A ⚙ settings card turns each part on or off, and a notice tells you when an update is out.
+- **Your choice, feature by feature.** ⚙ Settings turns each part on or off, a notice tells you when an update is out, and an update screen, like a phone's, shows what changed once it is installed.
+- **A tour.** The ? beside the ⚙ shows how it all works, in eight short moving pictures.
 
 > **Before you install:** Autopilot is free and open source (MIT). It does make some model calls of its own, can run `/compact` on a long chat, and talks to two web addresses. [What Autopilot does on your computer](#what-autopilot-does-on-your-computer) lists all of it.
 
@@ -84,9 +87,9 @@ Every version is on the [Releases page](https://github.com/ImLiquify/claude-auto
 
 Restart Claude afterwards. To come back to the newest version, press **Update** on the update notice, or run the installer from the latest release. If a version can't be found, the installer changes nothing.
 
-**Plugins only when asked, built in.** Every plugin you install puts its skills' descriptions into every chat, even when you never use them. Autopilot lists other plugins' skills and agents by name only, so Claude still knows they exist and loads one when you ask for it or name it. Plugins that load a long text into every chat at the start (Superpowers, Ponytail) skip it until you ask for them. The app's own skills and your own skills are left whole. Turn it off in ⚙ Settings.
+**Plugins only when asked, built in.** Every plugin you install puts its skills' descriptions into every chat, even when you never use them. Autopilot lists other plugins' skills and agents by name with the first line of their description, so Claude still knows what each is for and loads one when you ask for it or when the task clearly matches it. Plugins that load a long text into every chat at the start (Superpowers, Ponytail) skip it until you ask for them. The app's own skills and your own skills are left whole. Turn it off in ⚙ Settings.
 
-**Lean code, built in.** Every chat gets one short rule (about 170 tokens) that cuts tokens on code work without cutting what you asked for: edit in place instead of reprinting files, keep command output small, no extras nobody asked for, no preamble. Writing, advice, design and explanations are left alone and answered in full. Turn it off in ⚙ Settings.
+**Lean code, built in.** Every chat gets one short rule (about 220 tokens) that cuts the tokens that buy nothing on code work: edit in place instead of reprinting files, keep command output small, no speculative extras, no preamble. It never cuts thinking, reading or polish, and an addition that clearly makes the result better is still made (and named in one line). Writing, advice, design and explanations are left alone and answered in full. Turn it off in ⚙ Settings.
 
 **One free add-on, one click.** On the first chat, Autopilot offers to install graphify (a map of each project, so Claude reads fewer files; needs Python) if you don't have it. Press **Install graphify** or **Not now**. Nothing is installed without your press, and it stays available in ⚙ Settings.
 
@@ -109,16 +112,18 @@ The check picks the **model** by the kind of request, and the **effort** by how 
 | Start the server, a typo, a rename, a quick question, routine features, tests, a bug whose cause is given | **Sonnet** |
 | Design, writing, advice, unclear bugs, planning, security, code reviews, heavy animation, a whole app | **Opus** |
 
-| The request needs | Effort |
+| The task needs | Effort |
 |---|---|
-| No real thinking: a fact, small talk, an exact change you spelled out | **low** |
-| Ordinary work: a clear build, a normal change, advice, writing, a restyle, a correction | **medium** |
-| Tricky reasoning: an unknown bug, real logic, a plan with trade-offs, a code review | **high** |
-| The hardest problems: a new system's architecture, security, payments, a tricky algorithm, a bug earlier fixes did not solve | **xhigh** (shows ⚡ extra effort) |
+| No real thinking: a fact, small talk, an exact change you spelled out | **Low** |
+| Ordinary work with a clear answer: a routine build, a normal change, a small correction, a quick opinion | **Medium** |
+| Real judgment or reasoning: a redesign, writing that matters, a bug with no known cause, a plan with trade-offs, a code review | **High** |
+| The hardest problems: a new system's architecture, security, payments, a tricky algorithm, a bug earlier fixes did not solve | **Extra** |
 
-Most messages land on low or medium. Your **Max effort** setting is the ceiling: set it to High and nothing goes above high.
+No kind of request has a fixed effort: the check decides from what this task needs. Your **Max effort** setting is the ceiling: set it to High and nothing goes above high.
 
-**You never pick a model.** The check (a small Sonnet call, about 700 tokens) names the kind of request, and each kind has its setting:
+**New versions need no update.** When a new Opus, Sonnet, Haiku or Fable comes out, Autopilot uses it as soon as your Claude app knows it, also when the app's model menu is still on an older version. If the menu is on a newer version than that, the menu's version is used. New chats start on the newest version. A chat that is already running moves to it when it is shortened or after an hour away, so it is never re-read in full just for that. To stay on an older version, use `/route off` or switch Autopilot off.
+
+**You never have to pick a model.** The check (a small Sonnet call, about 700 tokens) names the kind of request, and each kind has its setting:
 
 - **Small talk, quick facts, mechanical changes** (a typo, a rename, run a command) and **small, clearly specified coding jobs** run on Sonnet.
 - **Anything judged by its quality** runs on Opus: advice, opinions, writing or editing text, design, open-ended features, a bug with no known cause, planning, reviews. Short does not mean simple: "make this look better" goes to Opus.
@@ -135,13 +140,24 @@ Most of the saving comes from keeping chats short (section 4). Want it cheaper s
 
 Short replies like "yes" or "go on" keep the model you're already on. The check is rate-limited to 60 an hour, and if it ever fails, the message keeps the current route (or your own model and effort on a first message).
 
+#### Lock a model in one chat
+
+| You type | What happens |
+|---|---|
+| `?fable` | Locks Fable in this chat. Nothing is sent to Claude |
+| `?fable plan my launch` | Locks Fable and sends "plan my launch" to it |
+| `?opus`, `?sonnet`, `?haiku` | The same for those models |
+| `?on` | Unlocks: Autopilot picks again from your next message |
+
+You hold the model; Autopilot still picks the effort for every message and still shortens long chats. It never changes a locked model, not even when Claude gets stuck. The lock belongs to that chat only: other chats and new chats never see it. It comes back when you reopen the chat (on older Claude Code versions it may not), Autopilot carries it over when it shortens or clears the chat itself, and a `/clear` you type ends it. Typed while Claude is replying, it starts with your next message. `/lock fable` and `/lock off` do the same. Locking or unlocking in a long chat makes the new model read the whole chat once, so it is cheapest early in a chat.
+
 ### 2. Long chats keep their cache
 
 Claude Code caches your conversation so each new message only pays for what's new. **Switching models throws that cache away** and re-writes the whole conversation, which costs roughly 30× a normal turn in a long chat.
 
-So once a chat passes about 60k tokens, Autopilot **locks the model**. Effort can still go up or down (that keeps the cache), but the model stays put. The bar shows a 🔒 and how many tokens a switch would re-read.
+So once a chat passes about 30k tokens (you can change this in ⚙ Settings), Autopilot **stays on its model**. Effort can still go up or down (that keeps the cache), but the model stays put. The bar says so, with how many tokens a switch would re-read. This is not the lock you set yourself with `?fable`: the 🔒 is only shown for yours.
 
-**The lock never costs you quality.** It only holds a chat on its model when the task needs the same model or a weaker one. When a locked chat gets a task that needs a stronger model (Sonnet to Opus), Autopilot first shortens the chat in place with Claude Code's own `/compact`, then the stronger model takes over. You stay in the same chat with its latest messages, so nothing has to be re-explained, and the switch re-writes only the short summary instead of the whole chat. With **Ask me before shortening a chat** on, a card asks first: **Shorten** does this, **Keep going here** runs the task on the stronger model without shortening. If the message has files attached, it switches without shortening. The model is also free to change right after any `/compact` and after an hour away, because the cache is being rebuilt then anyway.
+**This never costs you quality.** It only holds a chat on its model when the task needs the same model or a weaker one. When the chat gets a task that needs a stronger model (Sonnet to Opus), Autopilot first shortens the chat in place with Claude Code's own `/compact`, then the stronger model takes over. You stay in the same chat with its latest messages, so nothing has to be re-explained, and the switch re-writes only the short summary instead of the whole chat. With **Ask me before shortening a chat** on, a card asks first: **Shorten** does this, **Keep going here** runs the task on the stronger model without shortening. If the message has files attached, it switches without shortening. The model is also free to change right after any `/compact` and after an hour away, because the cache is being rebuilt then anyway.
 
 <p align="center">
   <img src="docs/banner-locked.svg" width="730" alt="The bar with the model locked: Opus · low, locked: a switch re-reads 182k"/>
@@ -171,13 +187,15 @@ Both sizes can be changed in ⚙ Settings (Sooner, Normal, Later or Never). They
 
 This happens by itself. If you would rather check first, turn on **Ask me before shortening a chat** in ⚙ Settings. A card then asks: **Shorten** goes ahead, **Keep going here** sends your message in the current chat as it is and asks again once the chat has grown another 50k tokens.
 
-**Nothing is deleted, and `/clear` is never used.** Neither case runs while Claude is still working or on a message with images or files attached (they could not be re-sent; past 150k Autopilot shows a reminder to type /compact instead). A new task never triggers on short replies like "yes" or "still broken". Set either case to Never in ⚙ Settings.
+When Claude Code shortens a chat by itself, for example in the middle of a very long job, its summary gets the same careful instructions.
+
+**Nothing is deleted, and `/clear` is never used** unless you choose Compact + Clear in ⚙ Settings. Neither case runs while Claude is still working or on a message with images or files attached (they could not be re-sent; past 150k Autopilot shows a reminder to type /compact instead). A new task never triggers on short replies like "yes" or "still broken". Set either case to Never in ⚙ Settings.
 
 ### 5. Effort never runs away
 
 The check picks the effort for each message; your **Max effort** setting is the only ceiling (Claude Code's own effort setting is not used while routing is on). Only `+high`, `+opus`, `+extra`, `/route` or a step up after a stuck run can pass it. `max` effort is always lowered to `xhigh`. Click **Max effort: High** above the bar to set your own ceiling: the choices appear beside it, the current one ticked, and **Done** closes them. The cap holds even with routing off.
 
-The **Autopilot: On** switch on the left of that row turns the whole mod off and on, in every chat at once. Off, Claude Code runs exactly as it would without Autopilot, and the bar shrinks to the switch:
+The **Autopilot: On** switch on the left of that row turns the whole mod off and on in this chat (⚙ Settings has a switch for all chats). Off is normal Claude: your own model and effort from the app, every skill with its full description, every tool, full command output and Claude Code's own shortening. No model checks, helper agents, project maps, usage readings, notices or log. The bar shrinks to the switch:
 
 <p align="center">
   <img src="docs/banner-off.svg" width="730" alt="The bar switched off: only Autopilot: Off remains"/>
@@ -189,9 +207,13 @@ The **Autopilot: On** switch on the left of that row turns the whole mod off and
   <img src="docs/banner-heavy.svg" width="730" alt="The bar on a heavy task, Max effort opened: Low, Medium, High, a ticked Extra high and Done above a card showing Opus · xhigh with the Extra effort tag"/>
 </p>
 
+If you switch it off in the middle of a chat, everything stops at once, but the short rules and the shortened skill and tool lists that chat started with stay in it until you clear it: taking them out would mean paying for the whole chat again. A new chat has none of it.
+
 ### 6. Settings
 
-The **▸ Settings** row under the bar (or its ⚙) opens the **Settings** card. Its first line shows what each message costs: the average share of your 5-hour limit per message with Autopilot on, and with it off, measured on your own account. Everything is saved for all your chats at once. **Reset to defaults** at the bottom puts every option back.
+The ⚙ under the bar opens **Settings**, in place of the bar's cards until you press **Done**. It has six tabs: **Autopilot**, **Saving tokens**, **Long chats**, **Alerts**, **Tools**, and **Before and now** (the average usage and time per message, worked out from Claude Code's own chat files on your computer). Everything is saved for all your chats at once. **Reset all settings** on the first tab puts every option back.
+
+The **?** beside the ⚙ plays a short tour: eight moving pictures, each with a line on what to press in the bar. Next moves on, and when you finish, the ? glows softly three times. It opens by itself once, on a first install or after the update that added it.
 
 **Switches**, each with an On/Off button:
 
@@ -199,13 +221,16 @@ The **▸ Settings** row under the bar (or its ⚙) opens the **Settings** card.
 |---|---|---|
 | Lean code (On) | One short rule cuts tokens on code work; writing and advice are answered in full | No rule is added |
 | Plugins only when asked (On) | Other plugins' skills and agents are listed by name and load when you ask for them; Superpowers and Ponytail skip their start-up text | Every plugin loads its full descriptions into every chat |
+| Load rarely used tools only when needed (On) | The descriptions of 15 rarely used tools (publishing artifacts, inline widgets, plugin suggestions and the like) wait behind Claude's tool search. Claude can still use them, with one extra step | They go out with every message |
 | Pick the best model for each message (On) | Autopilot picks the model and effort | Claude uses the model you picked yourself. The effort cap still applies |
-| Ask me before shortening a chat (Off) | A card asks first; you choose | It happens by itself |
+| Ask before compacting, or before compacting or clearing with Compact + Clear (Off) | A card asks first; you choose Clear, Compact or Keep going | It happens by itself |
 | Try harder by itself when Claude gets stuck (On) | Effort, then the model, goes up one step when a command keeps failing or Claude keeps re-editing the same spot | Stays where it is until you type `+high` or `+opus` |
 | Use the cheapest model for file searches (On) | Search helpers run on Haiku | Search helpers use your main model: costs more, searches slightly better |
+| Swarm big jobs (On) | A big job in separate parts is planned by Opus and done by several Sonnet helpers at the same time; Opus checks the whole. Stops starting by itself if the last five swarms cost more than they saved | One Claude does the parts one after another |
+| Helpers in a swarm (Up to 5) | The most helpers at the same time: 3, 5 or 8. More finish sooner and use your 5-hour limit faster while they run | |
 | Hand long jobs to a helper with its own small chat (Off) | A long build or a bulk file job goes to a Sonnet helper; your chat's model briefs it and checks the result. Pauses by itself if the last five hand-offs cost more than they saved | All work stays in your chat |
 | Map each project so Claude reads fewer files (On) | graphify keeps a code map of each project | No map is made or updated |
-| Keep a log of why each model was picked (On) | `trace.json` keeps the last 40 decisions, with the first 60 characters of each message | Nothing is logged |
+| Keep a log of why each model was picked (On) | `trace.json` keeps the last 300 entries: each decision, with the first 60 characters of the message, and what each finished message ran on, its steps and its cost | Nothing is logged |
 | Tell me when an update is out (On) | Checks GitHub once per chat | No check |
 | Warn me before I reach a usage limit (On) | A notice at 80% and at 95% of your 5-hour or weekly limit | No notice |
 | Trim repeated lines in command output (Off) | When a command prints the same line many times, or a progress bar, Claude reads one copy and how many times it repeated. Unique lines and errors are always kept | Claude reads the full output |
@@ -241,9 +266,12 @@ When a chat starts, Autopilot compares its version with the one on GitHub. If Gi
 ### Extras
 
 - **Everything is in ⚙ Settings.** Nobody has to know a command: the settings card has buttons for *Why did my messages get these models?*, *Shorten this chat now*, *Lean code*, graphify and *Clean*, each with one line saying what it does. Clean's findings open right under its button: what to turn off (ticked when unused, unticked when it's your call) and the other suggested changes, which *Fix with Claude* works through with you.
-- **Why this model?** `/why` lists the last few messages of this chat with the model and effort each one got, and the reason, in plain words. It also shows when the chat was shortened.
+- **Why this model?** `/why` lists the last few messages of this chat with the model, its version and the effort each one got, and the reason, in plain words. It also shows when the chat was shortened.
 - **Limit warnings.** A toast at 80% and again at 95% of your 5-hour or weekly limit, with the time until it resets, so a long task is not cut off half-way. Once per limit window, across all your chats. Turn it off in ⚙ Settings.
+- **The number the app shows.** The 5-hour and weekly figures come from the Claude app itself, so extra allowance and a usage reset are in them within half a minute. Where the app cannot be asked (the terminal, VS Code), Autopilot reads your account.
+- **Before and now.** ⚙ Settings has a table with the average usage and time of a quick, a medium and a big message, before this version and since, with Autopilot on. A change is shown once a size has 5 messages.
 - **This chat's size on the bar.** The bar shows how many tokens Claude re-reads for every message in this chat. When that number is big and you are starting something new, a new chat is cheaper.
+- **Swarm.** A big job that splits into separate parts (tests for many modules, several pages, many documents, a check of a whole project, research on several topics) goes to a swarm. Opus plans it, decides what the parts share and writes a brief for each. Sonnet helpers do the parts at the same time, each in its own small chat and on its own files. Opus then checks the whole and fixes what is off. The same check that picks the model decides this from your message; `/swarm <job>` starts one yourself. The bar shows how many helpers are working. No swarm starts by itself for small jobs, with files or images attached, in a chat where you locked a model, when 85% of the 5-hour limit is used, or after five that together cost more than they saved. A swarm is done sooner, and it uses your 5-hour limit faster while it runs, because several helpers work at once.
 - **Hand-off (off unless you turn it on in Settings).** A long build or a bulk file job goes to a Sonnet helper with its own small chat, so its steps stop re-reading your chat. Your chat's model writes the brief, checks the result and polishes it. Each hand-off is measured, and they pause by themselves if they stop saving. `/delegate <job>` does it by hand.
 - **Coding team.** `/team <goal>` runs a builder, a tester and a reviewer agent in turn. The reviewer can send work back for up to 3 rounds.
 
@@ -253,11 +281,14 @@ When a chat starts, Autopilot compares its version with the one on GitHub. If Gi
 
 | Command | What it does |
 |---|---|
+| `/lock fable` · `/lock opus` · `/lock sonnet` · `/lock haiku` | Lock a model in this chat only (the same as typing `?fable`) |
+| `/lock off` | Back to Autopilot (the same as `?on`) |
 | `/route auto` | Automatic routing (the default) |
 | `/route opus` · `/route sonnet` | Always use one model |
 | `/route off` | Your own model. The effort cap still applies |
 | `/fresh on` · `/fresh off` | Turn shortening on a new task on or off |
 | `/why` | Why each recent message got the model it did |
+| `/swarm <job>` | Opus splits a big job into parts, Sonnet helpers do them at the same time, Opus checks the result |
 | `/delegate <job>` | Hand a long job to a helper with its own small chat, then check its work |
 | `/team <goal>` | Builder, tester and reviewer agents work a coding goal together |
 | `/clean` · `/clean restore` | Find unused, duplicate or broken plugins and skills, turn them off, then ask to delete · undo the turn-off |
@@ -278,7 +309,7 @@ When a chat starts, Autopilot compares its version with the one on GitHub. If Gi
 The same information as one line above the prompt:
 
 ```text
-🤖 Opus · medium · normal task │ 5-hour session ▓▓▓░░░░░ 42% · resets in 2h 14m │ Week ▓▓░░░░░░ 31% · resets in 3d 20h
+🤖 Opus 5.6 Medium · normal task │ 5-hour session ▓▓▓░░░░░ 42% · resets in 2h 14m │ Week ▓▓░░░░░░ 31% · resets in 3d 20h
 ```
 
 ---
@@ -298,17 +329,18 @@ A full list, so you know what you are installing.
 | When | Model | Size |
 |---|---|---|
 | Each message you type (at most 60 an hour) | Sonnet | about 700 tokens |
+| Checking which version is the newest (at most every 6 hours) | The one in the app's menu | a few words |
 | Shortening a chat | Your current model, through `/compact` | reads the chat and writes its summary |
 | Shortening a long chat | Claude Code's own `/compact` | the same call `/compact` makes |
 | Pressing **Clean** | Haiku | reads your global CLAUDE.md once, about 2-4k tokens |
 
 It also changes which model and effort your own messages run on. That is the point of the mod; ⚙ settings or the On/Off switch stop it.
 
-**Changes to your chats:** shortening runs `/compact` on the chat and re-sends your message there. Autopilot never runs `/clear` and never starts another chat. With *Plugins only when asked* on, the list of other plugins' skills and agents Claude reads is shortened to their names; the plugins themselves are not changed.
+**Changes to your chats:** shortening runs `/compact` on the chat and re-sends your message there. Autopilot runs `/clear` only if you chose *Compact + Clear*, and never starts another chat. With *Plugins only when asked* on, the list of other plugins' skills and agents Claude reads is shortened to their names; the plugins themselves are not changed.
 
 **Changes to your files:** pressing **Update** on a copy that an installer pinned to an older version removes that pin from the `autopilot` entry in `~/.claude/settings.json`, and nothing else in it.
 
-**Web addresses it contacts:**
+**Web addresses it contacts** (none while it is off):
 
 | Address | Why | How often |
 |---|---|---|
@@ -320,6 +352,7 @@ It also changes which model and effort your own messages run on. That is the poi
 | Program | Why | When |
 |---|---|---|
 | `node bin/lifetime.js` | Adds up your lifetime tokens from Claude Code's own files on your computer (`stats-cache.json` and chat logs). Only the total is shown; nothing is sent anywhere | After each reply |
+| `node bin/steps.js` | Works out the before and now table in Settings, from the last 30 days of chat logs. Nothing is sent anywhere | When you open ⚙ Settings |
 | `graphify update .` | Builds a code map in your project, in a `graphify-out/` folder inside it. No model calls | When a chat opens in a project with no map, and after Claude edits files. Only in git projects or folders that already have a map, never in your home folder (turn off in ⚙; skipped if graphify isn't installed) |
 | `claude plugin marketplace update` / `claude plugin update` | Installs an update | Only when you press **Update** |
 | `node bin/clean.js` | Lists your plugins, skills, agents and commands, reads `settings.json`, `~/.claude.json` (MCP servers), CLAUDE.md files and memory indexes for their size, and reads the last 30 days of chat logs for what was used and how big chats got. Nothing is sent anywhere | Only when you press **Clean**, **Turn off** or **Delete**, or type `/clean restore` |
@@ -332,15 +365,16 @@ It also changes which model and effort your own messages run on. That is the poi
 | File | What's in it |
 |---|---|
 | `usage.json` | The latest usage reading, shared between your open chats |
-| `trace.json` | The last 40 routing decisions, with the first 60 characters of each prompt, for debugging (turn off in ⚙) |
+| `trace.json` | The last 300 entries: routing decisions, with the first 60 characters of each prompt, and the model, effort, steps, cost and size of each finished message (turn off in ⚙) |
+| `on.json` | When Autopilot was on in which chat, for the cost comparison |
 | `handoffs/` | With Compact + Clear, a copy of each handoff note a cleared chat started from |
 | `skills-off/`, `clean-off.json`, `settings-before-clean-*.json` | Skills you turned off with Clean, the list `/clean restore` undoes, and a copy of `settings.json` from before each turn-off |
 
-Your settings and the per-message cost figures are kept in Claude Code's own plugin storage. Graphify adds `graphify-out/` to each project, as described above. In a git project, Autopilot also adds `graphify-out/` to `.git/info/exclude`, git's private ignore list, so the map never ends up in your commits and nothing shared (like `.gitignore`) is changed.
+Your settings are kept in Claude Code's own plugin storage. A lock, or Autopilot switched off in one chat, is kept in that chat's own file. Graphify adds `graphify-out/` to each project, as described above. In a git project, Autopilot also adds `graphify-out/` to `.git/info/exclude`, git's private ignore list, so the map never ends up in your commits and nothing shared (like `.gitignore`) is changed.
 
 **Make Claude use the map.** The map only saves tokens if Claude reads it before opening files. In a chat whose folder has a map, Autopilot adds a one-line rule to Claude's instructions telling it to query the map first (skipped if your `~/.claude/CLAUDE.md` already has a graphify rule). Nothing is written to your files.
 
-**What Claude sees:** the `autopilot:builder`, `autopilot:tester` and `autopilot:reviewer` agents used by `/team`, and the `autopilot:worker` and `autopilot:expert` helpers used by the hand-off.
+**What Claude sees:** the `autopilot:builder`, `autopilot:tester` and `autopilot:reviewer` agents used by `/team`, and the `autopilot:worker` and `autopilot:expert` helpers used by swarms and the hand-off.
 
 ## FAQ
 
@@ -351,7 +385,7 @@ It's about 700 tokens on Sonnet per message. It picks the effort and spots new t
 The check is told to name the higher setting when it is torn, Opus handles anything that needs deep reasoning. If Claude gets stuck, Autopilot steps up by itself, and you can always prefix `+opus` for high effort.
 
 **Can I turn it off?**
-Each feature has an On/Off button in ⚙ settings. The **Autopilot: On** switch turns the whole mod off in every chat. To remove it, run `/plugin` and uninstall it.
+Each feature has an On/Off button in ⚙ settings. The **Autopilot: On** switch turns the whole mod off in this chat, and ⚙ Settings has one for all chats. To remove it, run `/plugin` and uninstall it.
 
 **Does it cost money?**
 The mod is free. Its own model calls, listed above, count toward your Claude usage like any other message.
@@ -366,7 +400,7 @@ claude plugin test
 claude plugin validate
 ```
 
-Routing rules live in `hooks/logic.ts` (pure functions, unit-tested). The hooks are in `hooks/register.tsx` and the bar drawing is in `hooks/banner.ts`. The images in `docs/` are drawn by the mod's own `bannerSvg`.
+Routing rules live in `hooks/logic.ts` (pure functions, unit-tested). The hooks are in `hooks/register.tsx` the bar drawing is in `hooks/banner.ts` and the tour in `hooks/tour.ts`. The images in `docs/` are drawn by the mod's own `bannerSvg`.
 
 ## License
 

@@ -15,12 +15,13 @@ const int = (a: number, b: number) => a + Math.floor(R() * (b - a + 1))
 const pick = <T>(xs: readonly T[]): T => xs[int(0, xs.length - 1)]!
 const CHARS = 'abcXYZ019 _-./\\:@~+!#"\'`()[]<>{}\t\r\néü日😀\x1b'
 const str = (max = 40) => Array.from({ length: int(0, max) }, () => pick([...CHARS])).join('')
-const word = () => pick(['opus', 'sonnet', 'haiku', 'high', 'xhigh', 'low', 'medium', 'max', 'HARD', 'HEAVY', 'TRIVIAL', 'NORMAL', 'solo', 'worker', 'expert', 'yes', 'ok', 'fix', 'the', 'bug', ''])
+const word = () => pick(['opus', 'sonnet', 'haiku', 'high', 'xhigh', 'low', 'medium', 'max', 'HARD', 'HEAVY', 'TRIVIAL', 'NORMAL', 'solo', 'worker', 'expert', 'swarm', 'yes', 'ok', 'fix', 'the', 'bug', ''])
 const N = 2000
 
-test('fuzz trimOutput: lossless apart from the collapses it reports, never longer, errors never collapsed', () => {
+// In four parts, with more time than the usual 5 s: Claude Code 2.1.354 runs these three times slower than 2.1.308 did.
+for (const part of [1, 2, 3, 4]) test(`fuzz trimOutput ${part}/4: lossless apart from the collapses it reports, never longer, errors never collapsed`, { timeoutMs: 30_000 }, () => {
   const pool = ['waiting...', 'ok', '', '   ', 'compiled x', 'ERROR: boom', 'npm WARN old', 'Traceback (most recent call last):', '10%\r50%\r100%', '\x1b[32mgreen\x1b[0m', 'a', 'line with trailing   ']
-  for (let k = 0; k < N; k++) {
+  for (let k = 0; k < N / 4; k++) {
     const lines: string[] = []
     const runs = int(1, 60)
     for (let r = 0; r < runs; r++) {
@@ -109,7 +110,7 @@ test('fuzz escalate: every step moves up, and any route stops within three steps
 
 test('fuzz usage readings: merge picks one of the two, the newest endpoint reading always wins, and order of a tie-free pair does not matter', () => {
   const base = Date.parse('2026-10-19T00:00:00Z')
-  const win = (): L.Window => ({ pct: int(0, 100), resetsAt: R() < 0.15 ? undefined : new Date(base + int(0, 3) * 5 * 3600_000 + int(-30, 30) * 1000).toISOString(), at: R() < 0.1 ? undefined : base + int(0, 50) * 1000, api: R() < 0.4 })
+  const win = (): L.Window => ({ pct: int(0, 100), resetsAt: R() < 0.15 ? undefined : new Date(base + int(0, 3) * 5 * 3600_000 + int(-30, 30) * 1000).toISOString(), at: R() < 0.1 ? undefined : base + int(0, 50) * 1000, api: R() < 0.4 }), app = (w: L.Window) => ({ ...w, api: true, app: true, at: base })
   for (let k = 0; k < N * 2; k++) {
     const a = win(), b = win()
     const m = L.merge(a, b)
@@ -119,6 +120,7 @@ test('fuzz usage readings: merge picks one of the two, the newest endpoint readi
     if (b.api && !a.api && tb >= ta) expect(m).toBe(b)
     if (a.api && b.api && ta !== tb) expect(m).toBe(ta > tb ? a : b)
     if (!a.api && !b.api && ta !== tb && a.pct !== b.pct) expect(L.merge(b, a)).toBe(m)
+    if (!b.api) { const x = app(a); expect([L.merge(x, b), L.merge(b, x)]).toEqual([x, x]) } // a chat's own figure never moves the app's
     expect(L.merge(a, undefined)).toBe(a)
     expect(L.merge(undefined, b)).toBe(b)
     const now = base + int(0, 20) * 3600_000
@@ -138,7 +140,20 @@ test('fuzz time and meter text: never NaN or undefined, always the bar width', (
     expect(/NaN|undefined/.test(L.ago(at, now))).toBe(false)
     const w = int(1, 30), pct = pick([int(-50, 150), R() * 100, NaN, Infinity, -Infinity])
     expect([...L.bar(pct, w)].length).toBe(w)
-    expect(/NaN|undefined/.test(L.costLine(L.tallyCost(undefined, { pct: 1, at: 0, side: 'on' }, { pct: 2, at: 1, side: 'on' })))).toBe(false)
+    const side = () => pick([{ n: 0, usd: 0, sec: 0 }, { n: int(1, 1e5), usd: R() * 1e4, sec: R() * 1e6 }])
+    const c = { since: int(1, 2e12), before: [side(), side(), side()], now: [side(), side(), side()] }
+    expect(/NaN|undefined|Infinity/.test(JSON.stringify(L.compareRows(c)) + L.compareNote(c))).toBe(false)
+  }
+})
+
+test('fuzz the lock words: only ?fable, ?opus, ?sonnet, ?haiku, ?on and ?model count, and the rest of the message is never changed', () => {
+  for (let k = 0; k < N; k++) {
+    const word = pick(['fable', 'opus', 'sonnet', 'haiku']), odd = [...word].map(c => (R() < 0.5 ? c.toUpperCase() : c)).join('')
+    const rest = pick(['', 'plan my launch', 'fix a.ts\nthen b.ts', '?on is a word', '/run it', '+high do it'])
+    const ask = L.parseLock(`${pick(['', ' ', '\n'])}?${pick(['', 'model '])}${odd}${rest ? pick([' ', '\n', '  ']) : pick(['', ' ', '\n'])}${rest}`, R() < 0.5)
+    expect(ask).toEqual({ do: 'lock', family: word, text: rest })
+    expect(L.parseLock(`?${odd}${pick(['s', 'x', '?', '!', '.', '-5'])}${rest}`)).toBeUndefined()
+    expect(L.parseLock(`${pick(['is ', 'use ', '#', '??', '/'])}?${odd}`)).toBeUndefined()
   }
 })
 
@@ -173,9 +188,9 @@ test('fuzz skill listing: every plugin name survives, kept lines keep their orde
     if (!names.length) { expect(out).toBe(text); continue }
     for (const n of names) {
       const [p, s] = n.split(': ')
-      expect(out.split('\n').some(l => l.startsWith(`- ${p}: `) && l.slice(p!.length + 4).split(', ').includes(s!))).toBe(true)
+      expect(out.split('\n').some(l => l.startsWith(`- ${p}: `) && l.slice(p!.length + 4).split('; ').some(e => e === s || e.startsWith(`${s} (`)))).toBe(true)
     }
-    expect(out.length <= text.length + L.ON_DEMAND_NOTE.length + 200).toBe(true)
+    expect(out.length <= text.length + L.ON_DEMAND_NOTE.length + L.CALL_ONLY_NOTE.length + 200).toBe(true)
     expect(L.trimListing(out)).toBe(out)
   }
 })
@@ -259,7 +274,7 @@ test('fuzz small rules: settings values, follow-ups, notes, home folder, backoff
     expect(hand!.last.length <= 5).toBe(true)
     expect(hand!.paused).toBe(hand!.last.length === 5 && hand!.last.reduce((a, b) => a + b, 0) < 0)
     const u = { input_tokens: int(0, 1e5), output_tokens: int(0, 1e4), cache_read_input_tokens: int(0, 1e6), cache_creation_input_tokens: int(0, 1e5) }
-    const h = L.handResult(u, pick(['haiku', 'sonnet', 'opus']), pick(['sonnet', 'opus']), int(0, 40), int(0, 300_000))
+    const h = L.handResult(u, pick(['haiku', 'sonnet', 'opus', 'fable']), pick(['sonnet', 'opus', 'fable']), int(0, 40), int(0, 300_000))
     expect(Number.isFinite(h.saved) && Math.abs(h.saved - (h.solo - h.cost)) < 1e-9).toBe(true)
     expect(L.isFollowUp(pick(['yes', 'ok do it', 'go on', 'thanks!', "sounds good, carry on"]))).toBe(true)
     expect(L.isFollowUp(pick(['fix the auth bug', 'yes but use postgres', 'add tests']))).toBe(false)

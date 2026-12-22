@@ -2,6 +2,7 @@
 // 1. lines.js against a whole-file split, with tiny chunks so every chunk and line-cap edge is hit.
 // 2. clean.js on random home folders full of broken, empty and odd files: it must answer or fail with a plain message, never crash.
 // 3. lifetime.js on random logs against a count done the simple way.
+// 4. steps.js on random chats against a sum done the simple way, and its prices against the ones in hooks/logic.ts.
 const fs = require('fs'), path = require('path'), os = require('os'), vm = require('vm'), assert = require('assert')
 const { execFileSync, spawnSync } = require('child_process')
 
@@ -111,6 +112,68 @@ for (let r = 0; r < Math.ceil(ROUNDS / 3); r++) {
     want += (u.input_tokens || 0) + (u.output_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0)
   }
   assert.strictEqual(Number(o.stdout.trim()), want, `lifetime count in ${home}`)
+  checks++
+}
+
+// ---------- 4. steps.js against a simple sum
+const table = (file, name) => { const m = new RegExp(`const ${name}[^=]*= (\\{[^\\n]*\\})`).exec(fs.readFileSync(file, 'utf8')); assert(m, `${name} not found in ${file}`); return vm.runInNewContext(`(${m[1]})`) }
+const mine = table(path.join(__dirname, 'steps.js'), 'PRICE'), logic = path.join(__dirname, '..', 'hooks', 'logic.ts')
+const price = table(logic, 'PRICE'), reread = table(logic, 'REREAD')
+for (const f of ['haiku', 'sonnet', 'opus', 'fable']) { assert.deepStrictEqual([...mine[f]], [...price[f], reread[f]], `prices of ${f} differ between steps.js and logic.ts`); checks++ }
+const MODELS = ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-fable-5-2']
+const usage = () => { const u = { input_tokens: int(1, 3000), output_tokens: int(0, 5000), cache_read_input_tokens: int(0, 200_000), cache_creation_input_tokens: int(0, 20_000) }; if (R() < 0.5) u.cache_creation = { ephemeral_5m_input_tokens: int(0, u.cache_creation_input_tokens) }; return u }
+const costs = (model, u) => {
+  const f = /opus|sonnet|haiku|fable/.exec(model)[0], [inp, out] = price[f], five = u.cache_creation?.ephemeral_5m_input_tokens || 0
+  const usd = (u.input_tokens * inp + u.output_tokens * out + u.cache_read_input_tokens * inp * reread[f] + five * inp * 1.25 + (u.cache_creation_input_tokens - five) * inp * 2) / 1e6
+  return f === 'haiku' && u.input_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens > 100_000 ? usd * 5 : usd
+}
+for (let r = 0; r < Math.ceil(ROUNDS / 6); r++) {
+  const home = path.join(tmp, `steps${r}`), now = Date.now(), since = now - 10 * 864e5, zero = () => [0, 1, 2].map(() => ({ n: 0, usd: 0, sec: 0 }))
+  const chats = {}, want = { before: zero(), now: zero() }, noLog = R() < 0.1
+  for (const chat of ['a', 'b', 'c']) {
+    const program = chat === 'c' // a program's own calls: on neither side
+    const lines = [], spans = []
+    const row = (type, at, more) => lines.push(JSON.stringify({ type, timestamp: new Date(at).toISOString(), ...more }))
+    // Messages an hour or more apart, each with its own steps, results of tools, notices and perhaps a helper.
+    let t = now - int(12, 45) * 864e5 - 18e5, at = 0 // half an hour off whole days, so none falls right on the 30-day edge
+    for (let k = 0; t < now - 864e5; k++, t = at + int(60, 90 * 60) * 6e4) { // counted from the last step: messages do not overlap
+      const on = !noLog && t >= since && R() < 0.6
+      row('user', t, { message: { content: R() < 0.5 ? 'do this' : [{ type: 'text', text: '<system-reminder>x</system-reminder> do this' }] }, ...(program && { turnOrigin: 'sdk' }) })
+      let sec = 0, usd = 0, gap = 0
+      at = t
+      const n = R() < 0.1 ? 0 : pick([int(1, 5), int(6, 24), int(25, 30)]), helped = n > 1 && R() < 0.3, from = t + 1000, to = from + int(1, 20) * 6e4
+      const go = ms => { const a = at; at += ms; gap += Math.max(Math.min(ms, 180_000), helped ? Math.min(to, at) - Math.max(from, a) : 0) }
+      if (helped) {
+        const rows = [from, to].map((h, q) => { const u = usage(); usd += costs(MODELS[1], u); return JSON.stringify({ type: 'assistant', timestamp: new Date(h).toISOString(), isSidechain: true, message: { id: `h${chat}${k}-${q}`, model: MODELS[1], usage: u } }) })
+        put(path.join(home, '.claude', 'projects', 'p', chat, 'subagents', `agent-${k}.jsonl`), rows.join('\n'))
+      }
+      for (let i = 0; i < n; i++) {
+        go(int(1, 400) * 1000); sec += gap / 1000; gap = 0
+        const model = pick(MODELS), u = usage(); usd += costs(model, u)
+        for (let q = int(1, 3); q > 0; q--) row('assistant', at, { message: { id: `${chat}${k}-${i}`, model, usage: u } }) // one reply, several lines
+        if (R() < 0.5) { go(int(1, 90) * 1000); row('user', at, { message: { content: [{ type: 'tool_result', content: 'ok' }] } }) }
+        if (R() < 0.1) { go(1000); row('user', at, pick([{ message: { content: '<task-notification>x' } }, { isMeta: true, message: { content: 'note' } }])) }
+        if (R() < 0.1) lines.push(pick(['', 'junk', '{"type":"assistant","usage":1,"timestamp":"x"}']))
+      }
+      if (on && n) spans.push([t, at])
+      const old = t < (noLog ? now : since), steps = n + (helped ? 2 : 0)
+      if (program || !n || t < (noLog ? now : since) - 30 * 864e5 || (!old && !on)) continue
+      const w = (old ? want.before : want.now)[steps <= 5 ? 0 : steps <= 24 ? 1 : 2]
+      w.n++; w.usd += usd; w.sec += sec
+    }
+    if (spans.length) chats[chat] = spans
+    put(path.join(home, '.claude', 'projects', 'p', `${chat}.jsonl`), lines.join('\n'))
+  }
+  const checked = R() < 0.5 ? 0 : R(), all = want.now.reduce((a, w) => a + w.n, 0)
+  for (const w of want.now) if (all) w.usd += (checked * w.n) / all
+  if (!noLog) put(path.join(home, 'on.json'), JSON.stringify({ since, checks: checked, chats }))
+  const o = spawnSync('node', [path.join(__dirname, 'steps.js'), path.join(home, 'on.json')], { env: { ...process.env, USERPROFILE: home, HOME: home }, encoding: 'utf8' })
+  assert.strictEqual(o.status, 0, `steps failed: ${o.stderr}`)
+  const got = JSON.parse(o.stdout)
+  for (const side of ['before', 'now']) want[side].forEach((w, k) => {
+    assert.strictEqual(got[side][k].n, w.n, `messages, ${side} ${k}, in ${home}`)
+    for (const f of ['usd', 'sec']) assert(Math.abs(got[side][k][f] - w[f]) < 0.01, `${f}, ${side} ${k}, in ${home}: ${got[side][k][f]} not ${w[f]}`)
+  })
   checks++
 }
 

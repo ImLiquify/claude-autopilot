@@ -1,4 +1,5 @@
-export type ApRoute = { family: 'haiku' | 'sonnet' | 'opus'; effort: 'low' | 'medium' | 'high' | 'xhigh'; tier: 'TRIVIAL' | 'NORMAL' | 'HARD' | 'HEAVY'; reason: string; escalated?: boolean }
+export type ApFamily = 'haiku' | 'sonnet' | 'opus' | 'fable'
+export type ApRoute = { family: ApFamily; effort: 'low' | 'medium' | 'high' | 'xhigh'; tier: 'TRIVIAL' | 'NORMAL' | 'HARD' | 'HEAVY'; reason: string; escalated?: boolean }
 export type ApWindow = { pct: number; resetsAt?: string }
 export type ApView = {
   route: ApRoute | null
@@ -10,7 +11,12 @@ export type ApView = {
   maxEffort?: string // Settings: the highest effort the router may use
   settings?: boolean // Settings row open
   lock?: number
-  used?: { model: string; effort?: string }
+  used?: { model: string; effort?: string; id?: string } // model: as sent; id: the version that answered
+  ids?: Partial<Record<ApFamily, string>> // the version each model last answered with, in any chat: the number shown before a reply comes
+  newest?: Partial<Record<ApFamily, { id: string; at: number }>> // the version each short name stands for in this app, and when that was asked
+  swarm?: { n: number; left: number } // helpers of the running swarm: started, and still working
+  pin?: ApFamily // filled in for drawing only, from ApChat
+  ready?: boolean // the saved settings are read; false again after a /clear, which empties this state
   now: number
   note?: string
   pose?: 'idle' | 'think' | 'work' | 'sleep' | 'guitar' | 'games' | 'rope' | 'juggle' // the mascot: looking around, thinking, typing, asleep, or playing (L.ACTS)
@@ -20,9 +26,13 @@ export type ApView = {
   chatOff?: boolean // switched off in this chat only
   slide?: string // the switch just pressed: its knob slides across once
   pending?: { key: string; on: boolean } // a switch drawn in its new state while the press saves
-  prefsOpen?: boolean // the settings card (⚙ beside ＋) is expanded
+  prefsOpen?: boolean // the settings card (⚙ under the bar) is open, in place of the bar's cards
+  tab?: string // the tab of Settings shown last
+  guide?: { step: number; auto?: boolean } // the tour is open at this step; auto: it opened by itself
+  glow?: number // the tour was finished: the ? glows until this time; 0: it waits for What's new to be closed
+  news?: { version: string; lines: string[]; auto?: boolean; all?: boolean } // the What's new card: what changed in the installed version; all: the whole history, not the first few
   prefs?: Record<string, boolean | number> // settings: switches (true = on) and sizes in tokens (0 = never)
-  offer?: { text: string; why: string; up?: boolean; focus?: string } // a shorten waiting for an answer; up: a move to a stronger model; focus: what the summary keeps
+  offer?: { text: string; why: string; up?: boolean; focus?: string; clear?: boolean } // a shorten waiting for an answer; clear: Compact + Clear would clear the chat; up: a move to a stronger model; focus: what the summary keeps
   usageDown?: boolean // usage reads keep failing: old figures show as unavailable
   update?: string // a newer version on GitHub, shown as a notice with an Update button
   notes?: string[] // what changed since this copy's version, from GitHub's CHANGELOG.md
@@ -32,8 +42,15 @@ export type ApView = {
   addons?: Record<string, boolean> // add-ons by other authors: installed or not
   addonBusy?: string // the add-on being installed right now
   addonsAsk?: boolean // first run: offer to install the missing add-ons
-  cost?: { on: { n: number; sum: number }; off: { n: number; sum: number } } // Settings: the 5-hour share each message took, Autopilot on and off
+  compare?: { since: number; before: { n: number; usd: number; sec: number }[]; now: { n: number; usd: number; sec: number }[] } // Settings: usage and time per message, before and now
   clean?: ApClean // the Clean card: scan results, then turn off, then ask to delete
+}
+
+// Kept with the conversation itself, so it comes back when the chat is reopened and never reaches another chat.
+export type ApChat = {
+  pin?: ApFamily // the model the person locked with ?fable, ?opus, ?sonnet or ?haiku
+  off?: boolean // Autopilot is switched off in this chat
+  newest?: boolean // this chat runs on a newer version than the one in the app's menu
 }
 
 export type ApCleanItem = { id: string; kind: 'plugin' | 'skill'; name: string; reason: string; tokens: number; pick: boolean; last?: number }
@@ -44,6 +61,6 @@ export type ApClean = {
 
 declare module 'claude-code' {
   interface PluginState {
-    autopilot: { view: ApView }
+    autopilot: { view: ApView; chat: ApChat }
   }
 }

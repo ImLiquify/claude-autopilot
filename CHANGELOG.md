@@ -2,6 +2,68 @@
 
 Each version's changes, newest first. Autopilot shows the lines under every version newer than yours when it tells you an update is out ("What's new"). Every version is also a [release](https://github.com/ImLiquify/claude-autopilot/releases) with one-click installers, so you can go back to any of them.
 
+## 0.32.0 (2026-12-22)
+- A real update screen. After an update you see it the way a phone shows one: the new version on the left, what changed on the right, and Continue.
+- An icon for every change. You can tell at a glance whether it is about swarms, limits, settings or a fix.
+- Look back at older updates. Press All updates to read what each earlier version brought.
+
+## 0.31.2 (2026-12-22)
+- A proper ? icon. The tour's button is a circle with a ? in it.
+- A much softer glow. After the tour only the ? itself warms up, three times, and then it rests.
+
+## 0.31.1 (2026-12-22)
+- A simpler tour. Watch the picture, read what to do, and press Next. It no longer asks you to press inside the picture.
+- When you finish the tour, you are back at the bar and the (?) glows orange three times to show where to find it again.
+
+## 0.31.0 (2026-12-22)
+- A tour. The (?) beside the ⚙ plays eight short moving pictures that show what each part does and where to press. It opens by itself once.
+- What's new. After an update, a card shows what changed. You can open it again in Settings, under Tools.
+- Settings has tabs: Autopilot, Saving tokens, Long chats, Alerts, Tools, and Before and now.
+- Scrolling Settings is lighter. Only the open tab is drawn, and the bar's cards step aside while Settings is open.
+
+## 0.30.0 (2026-12-22)
+- The 5-hour and weekly figures are the ones the Claude app shows. Autopilot now asks the app itself, so extra allowance (such as 2x usage) and a usage reset are in the number within half a minute. Where the app cannot be asked, such as in the terminal, it reads your account as before.
+- Fixed: after a reset, a chat's old figure could come back on the bar.
+- "Ask before compacting" sits right under "How to shorten a chat". With Compact + Clear it also asks before clearing, and the card lets you pick Clear, Compact or Keep going.
+- Settings shows a table of usage and time per message, before and now, for quick, medium and big messages. It replaces the cost per step.
+- "Helpers in a swarm" moved next to the swarm switch.
+
+## 0.29.0 (2026-12-22)
+- Swarms. When a job is big and splits into separate parts, Opus plans it and writes the instructions, up to 5 Sonnet helpers do the parts at the same time, and Opus checks the whole. Autopilot decides this from your message. /swarm <job> starts one yourself.
+- The bar shows how many helpers are working, and afterwards you are told what the swarm cost compared with doing the work in the chat. If five in a row together cost more, they stop starting by themselves.
+- Settings has a switch for swarms and a limit for how many helpers work at once (3, 5 or 8).
+- A chat is not shortened or cleared while helpers are working for it.
+- Fixed: once hand-offs had paused themselves, switching them off and on in Settings did not start them again.
+
+## 0.28.1 (2026-12-22)
+- Always the newest version. The desktop app hands Autopilot an exact version from its model menu, so chats could stay on Opus 5.5 after 5.6 came out. Autopilot now checks which version is the newest and uses it. A chat that is already running moves when it is shortened or after an hour away, so it costs nothing extra.
+
+## 0.28.0 (2026-12-22)
+- The bar shows the model's version and the effort: "Opus 5.6 Medium", "Opus 5.6 Extra". It is the version that really answered.
+- Lock a model in one chat: type ?fable, ?opus, ?sonnet or ?haiku, alone or in front of a message, and ?on to go back to Autopilot. Autopilot still picks the effort. Other chats are not affected. /lock fable and /lock off do the same.
+- Off is really off. No trimmed output, helper agents, project maps, usage readings, notices or log: normal Claude, with only the switch left in the bar.
+- The effort comes from the task alone. No kind of request has a fixed level any more.
+- Rarely used tools load only when Claude needs one, so every message is smaller. There is a switch for it in Settings.
+- When Claude Code shortens a chat by itself, the summary keeps your requests, decisions, files and next step.
+- Lean code also asks Claude to do independent reads, searches and commands together, and never to skip a check to save a step.
+- Settings shows the average cost per step with Autopilot on and off. The old line compared different jobs and is gone. Built-in prices are corrected.
+- The lifetime token count on the bar is no longer cut off.
+- The log keeps 300 entries and records what each finished message ran on, its steps and its cost.
+
+## 0.27.33 (2026-12-22)
+- New Claude versions are picked up by themselves. Autopilot now asks for "Opus", "Sonnet" or "Haiku" and Claude Code uses the newest one it knows (Opus 5.6 and Sonnet 5.6 today). Before, 5.5 was written in, so it would have moved you back from 5.6.
+- If you pick an exact version with /model, Autopilot keeps it whenever it chooses that same family.
+- The model check has room to think. Sonnet 5.6 always thinks first, and the old reply limit could have cut the answer off. If a check gets no answer, the debug log now says so.
+- Superpowers, frontend-design, ui-ux-pro-max and design-taste-frontend run only when you name them or type their slash command. Other plugins' skills can still be used when the task fits.
+
+## 0.27.32 (2026-12-21)
+- Design, writing, advice and open-ended features now run at high effort, not medium. Quick and routine jobs still run at low or medium.
+- Other plugins' skills keep the first line of their description, and Claude uses one when the task clearly matches it. Before, only names were listed and Claude used a skill only when you named it, so design and debugging skills never kicked in by themselves.
+- Lean code no longer stops Claude from adding something that clearly makes the result better (it names the addition in one line). It still cuts reprinted files, noisy output and preamble, and never cuts thinking, reading or checking.
+- A chat that needs a stronger model is only shortened first when it is big (60k+). A smaller one switches in place, so nothing is summarized away right when the task got harder.
+- "Is this a new task?" now answers SAME when unsure, so a follow-up is never summarized away as a new task.
+- Every summary lists the files that matter and where in them the work happens, so Claude picks up by re-reading them (or the graphify map) instead of searching again.
+
 ## 0.27.31 (2026-12-11)
 - In the desktop app, Settings no longer pulls you back up while you scroll. The app kept the last thing you clicked (a switch, a button or the ⚙) selected and scrolled back to it every time the band redrew, which happens on every scroll step. A click now leaves nothing selected.
 - The switches stay: Autopilot in the bar and each option in Settings are still on/off switches you click.

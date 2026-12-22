@@ -8,30 +8,44 @@ const U = { input_tokens: 300, output_tokens: 2, cache_read_input_tokens: 0, cac
 const BAND = { component: 'AbovePrompt', props: { hasSurvey: false, isWorking: false, maxRows: 12, bodyColumns: 120, scroll: { offset: 0, bodyRows: 12 }, view: {} } as never } as const
 const USAGE = (five: number) => `{"five_hour":{"utilization":${five},"resets_at":"2026-10-19T04:30:00+00:00"},"seven_day":{"utilization":74,"resets_at":"2026-10-22T06:00:00+00:00"}}`
 
-type World = { turns?: number; seen?: { model: string; effort?: unknown }; tool: { result: string; text: string; isError: boolean }; ctx: number; answer: string; five: number; fetches: number; classified: number; down?: boolean; history: string[]; writes: string[]; commands: string[]; appended: string[]; submitted: string[]; graphRuns: string[]; cleanRuns: string[]; cleanOut: Record<string, unknown>; agents: string[]; hasGraph?: boolean; isRepo?: boolean; remote?: string; changelog?: string; handoffModel?: string; compactFocus?: string; noClear?: boolean; cleanFail?: string; life?: string; updateOut?: string; store?: Record<string, unknown>; files: Record<string, string>; clock?: ReturnType<typeof mock.clock> }
+type World = { firstRun?: boolean; app?: string; appCalls?: number; compare?: string; many?: number; menu?: string; newest?: Record<string, string>; asked?: string[]; saved?: unknown; runs?: string[]; toasts?: string[]; registered?: string[]; kept?: Record<string, unknown>[]; answers?: Record<string, string>; focusOf?: (string | undefined)[]; filled?: string[]; turns?: number; seen?: { model: string; effort?: unknown }; tool: { result: string; text: string; isError: boolean }; ctx: number; answer: string; five: number; fetches: number; classified: number; check?: unknown; down?: boolean; history: string[]; writes: string[]; commands: string[]; appended: string[]; submitted: string[]; graphRuns: string[]; cleanRuns: string[]; cleanOut: Record<string, unknown>; agents: string[]; hasGraph?: boolean; isRepo?: boolean; remote?: string; changelog?: string; handoffModel?: string; compactFocus?: string; noClear?: boolean; cleanFail?: string; life?: string; updateOut?: string; store?: Record<string, unknown>; files: Record<string, string>; clock?: ReturnType<typeof mock.clock> }
 
 async function boot($: Engine, on: On, w: Partial<World> = {}) {
   const world: World = { tool: { result: 'ok', text: 'ok', isError: false }, ctx: 1000, answer: 'NORMAL', five: 76, fetches: 0, classified: 0, history: [], writes: [], commands: [], appended: [], submitted: [], graphRuns: [], cleanRuns: [], cleanOut: {}, agents: [], hasGraph: true, files: {}, ...w }
   world.clock = mock.clock(on, { now: Date.parse('2026-10-19T02:00:00Z') })
   { // a store the test can change behind the mod's back, as another chat would
     const kv = (world.store ??= {})
+    if (!w.firstRun) { kv.tourSeen ??= true; kv.seenVersion ??= '0.14.1' } // only the tests of the tour and What's new see them open by themselves
     if (!('longAt' in kv) && !('long' in kv)) kv.longAt = 150_000 // these tests were written around "Later"; the default (100k) is checked in logic.test
     on('store.get', (_$, e) => ({ value: kv[e.key] }) as never)
+    on('store.delete', (_$, e) => (delete kv[(e as { key: string }).key], { value: undefined }) as never)
     on('store.set', (_$, e) => ((kv[e.key] = e.value), { value: undefined }) as never)
   }
   on('session.usage', () => ({ value: { startedAt: 0, context: { tokens: world.ctx, window: 200000 }, rateLimits: [] } }) as never)
   on('session.authorize', () => ({ value: { handle: 'h', kind: 'bearer' } }) as never)
   on('http.fetch', (_$, e) => String((e as { url?: string }).url).includes('raw.githubusercontent') ? { value: { status: world.remote ? 200 : 404, ok: !!world.remote, headers: {}, text: !world.remote ? '' : String((e as { url?: string }).url).endsWith('CHANGELOG.md') ? world.changelog ?? '' : `{"version":"${world.remote}"}` } } as never : (world.fetches++, { value: world.down ? { status: 429, ok: false, headers: {}, text: '' } : { status: 200, ok: true, headers: {}, text: USAGE(world.five) } }) as never)
-  on('command.register', (_$, e) => ({ value: { command: e.name } }) as never)
-  on('model.complete', (_$, e) => String(e.system).includes('handoff note')
+  on('mcp.call', () => { // the Claude app's usage card; undefined: an app without it, such as the terminal
+    world.appCalls = (world.appCalls ?? 0) + 1
+    if (world.app === undefined) throw new Error('no such server')
+    return { value: { content: [{ type: 'text', text: world.app }], isError: false } } as never
+  })
+  on('command.register', (_$, e) => ((world.registered ??= []).push(e.name), { value: { command: e.name } }) as never)
+  on('session.model', () => ({ value: world.menu ?? '' }) as never) // the version in the app's menu
+  on('model.complete', (_$, e) => e.prompt === 'Reply with the word OK.' ? ((world.asked ??= []).push(e.model), { value: world.newest?.[e.model] ? { isAnswered: true, text: 'OK', usage: U, model: world.newest[e.model] } : { isAnswered: false, reason: 'api-error', status: 529 } }) as never
+    : String(e.system).includes('handoff note')
     ? (world.handoffModel = e.model, { value: { isAnswered: true, text: 'TOPIC: Old login page\n## Done\n- built the login form', usage: U } }) as never
-    : (world.classified++, { value: { isAnswered: true, text: world.answer, usage: U } }) as never)
-  on('ui.toast', () => ({ value: undefined }) as never)
+    : (world.classified++, (world.check = { model: e.model, maxTokens: e.maxTokens, effort: e.effort }), { value: { isAnswered: true, text: world.answer, usage: U } }) as never)
+  on('ui.toast', (_$, e) => ((world.toasts ??= []).push(String((e as { text?: unknown }).text)), { value: undefined }) as never)
+  on('session.end', (_$, e) => ({ sessionId: (e as { sessionId?: string }).sessionId ?? 'old-session' }) as never)
+  on('tool.describe', (_$, e) => ({ description: e.description, ...(e.isDeferred && { isDeferred: true }) }) as never)
+  on('agent.offer', () => ({ isOffered: true }) as never)
+  if (world.saved) on('state.get', { key: 'chat' } as never, ((_$: unknown, _e: unknown, next: { (e: unknown): Promise<{ value?: { value?: unknown } }> }) => next(_e).then(r => (r.value?.value === undefined ? { value: { value: world.saved, version: 1 } } : r))) as never) // a reopened chat: what it kept is back before it starts
+  on('state.set', (_$, e, next) => { const w = e as unknown as { key: string; value: unknown; lasts?: string }; if (w.key === 'chat') (world.kept ??= []).push({ value: w.value, lasts: w.lasts }); return next(e) })
   on('agent.register', (_$, e) => (world.agents.push(e.name), { value: { agent: `autopilot:${e.name}` } }) as never)
   on('ui.open', () => ({ value: { isPlaced: true } }) as never)
   on('ui.log', () => ({ value: undefined }) as never)
   on('prompt.submit', (_$, e) => (world.submitted.push(e.text), { text: e.text }) as never)
-  on('agent.spawn', (_$, e) => ({ model: e.model ?? 'x', agentId: 'a1' }) as never)
+  on('agent.spawn', (_$, e) => ({ model: e.model ?? 'x', agentId: world.many === undefined ? 'a1' : `a${++world.many}` }) as never) // many: every helper gets its own id
   on('session.start', () => ({ cwd: 'C:/demo' }) as never)
   on('turn.start', (_$, e) => ({ turnId: e.turnId }) as never)
   on('turn.complete', () => ({ text: 'done' }) as never)
@@ -43,26 +57,29 @@ async function boot($: Engine, on: On, w: Partial<World> = {}) {
   on('fs.read', (_$, e) => ({ value: world.files[e.path] ?? Object.entries(world.files).find(([k]) => k.startsWith('*') && e.path.replace(/\\/g, '/').endsWith(k.slice(1)))?.[1] ?? (/plugin\.json$/.test(e.path) ? '{"version":"0.14.1"}' : undefined) }) as never)
   // A real /clear leaves only the start-up (about 20k here); a /compact leaves the summary.
   on('command.run', (_$, e) => { if (e.command === 'clear' && world.noClear) throw new Error('not here'); world.commands.push(e.command); if (e.command === 'clear') world.ctx = 20_000; if (e.command === 'compact') world.ctx = 60_000; return { text: '' } as never })
-  on('session.compact', (_$, e) => (world.commands.push('compact'), (world.compactFocus = e.instructions), (world.ctx = 60_000), { messages: [{ role: 'user', text: 'summary', toolUses: [] }] }) as never)
+  on('session.compact', (_$, e) => (world.commands.push('compact'), (world.focusOf ??= []).push(e.instructions), (world.compactFocus = e.instructions), (world.ctx = 60_000), { messages: [{ role: 'user', text: 'summary', toolUses: [] }] }) as never)
   on('model.fork', () => (world.handoffModel = 'fork', { value: { isAnswered: true, text: 'TOPIC: Old login page\n## Done\n- built the login form', usage: U } }) as never)
   on('session.append', async (_$, e, next) => (world.appended.push(JSON.stringify(e.message)), next(e)))
-  on('prompt.fill', () => ({ isFilled: true }) as never)
+  on('prompt.fill', (_$, e) => ((world.filled ??= []).push(e.text), { isFilled: true }) as never)
   on('session.cwd', () => ({ value: 'C:/xampp/htdocs/Demo' }) as never)
   on('fs.exists', (_$, e) => ({ value: /\.git$/.test(e.path) ? world.isRepo !== false : !!world.hasGraph }) as never)
   on('process.run', (_$, e) => {
+    ;(world.runs ??= []).push(e.argv.join(' '))
     const clean = String(e.argv[1] ?? '').endsWith('clean.js')
     if (clean || e.argv[2] === 'uninstall') world.cleanRuns.push(e.argv.slice(clean ? 2 : 0).join(' '))
     else if (e.argv[0] !== 'node') world.graphRuns.push(`${e.argv.join(' ')} @ ${e.init?.cwd}`)
     if (clean && world.cleanFail) return { value: { exitCode: 1, stdout: '', stderr: world.cleanFail } } as never
     if (e.argv[2] === 'update' && world.updateOut) return { value: { exitCode: 0, stdout: world.updateOut, stderr: '' } } as never
     if (String(e.argv[1] ?? '').endsWith('lifetime.js')) return { value: { exitCode: world.life === undefined ? 1 : 0, stdout: world.life ?? '', stderr: '' } } as never
+    if (String(e.argv[1] ?? '').endsWith('steps.js')) return { value: { exitCode: 0, stdout: world.compare ?? 'null', stderr: '' } } as never
     return { value: { exitCode: 0, stdout: clean ? JSON.stringify(world.cleanOut[String(e.argv[2])] ?? {}) : '', stderr: '' } } as never
   })
   on('tool.call', () => world.tool as never)
   on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'engine', scope: 'shared' }] }) as never)
   on('turn.step', async function* (_$, e) {
     world.seen = { model: e.model, effort: e.effort }
-    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [] } as never
+    // answers: the version each short name stands for, as the API would report it
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], usage: world.answers ? { ...U, model: world.answers[e.model] ?? e.model } : null } as never
   })
   await $.session.start({ source: 'startup', cwd: 'C:\\demo', surface: 'terminal', isInteractive: true } as never)
   last = world
@@ -71,18 +88,20 @@ async function boot($: Engine, on: On, w: Partial<World> = {}) {
 
 let last: World
 const say = ($: Engine, text: string, kind = 'composer') => $.prompt.submit({ text, origin: { kind }, wait: false } as never)
-async function step($: Engine, effort = 'medium', model = 'claude-opus-5-5') {
-  for await (const _ of $.turn.step({ turnId: 't1', index: 0, model, effort, messageCount: 1 } as never)) { /* drain */ }
+async function step($: Engine, effort = 'medium', model = 'claude-opus-5-5', index = 0) {
+  for await (const _ of $.turn.step({ turnId: 't1', index, model, effort, messageCount: 1 } as never)) { /* drain */ }
   return last.seen!
 }
 
 // The bar's drawn cards, not counting the on/off switch pictures (alt On or Off).
-const cardCount = async (ui: { findAll: (q: never) => Promise<unknown[]> }) => ((await ui.findAll({ type: 'Svg' } as never)) as { props: { alt?: string } }[]).filter(x => !['On', 'Off', ''].includes(x.props.alt ?? '-')).length
+const cardCount = async (ui: { findAll: (q: never) => Promise<unknown[]> }) => ((await ui.findAll({ type: 'Svg' } as never)) as { props: { alt?: string } }[]).filter(x => !['On', 'Off', '', 'How Autopilot works', 'Tour finished'].includes(x.props.alt ?? '-')).length
 // The desktop band renames its buttons and switch click layers after each press (key~n): an element's key as drawn now.
 const keyOf = async (ui: { findAll: (q: never) => Promise<unknown[]> }, key: string) => {
   const all = [...((await ui.findAll({ type: 'Button' } as never)) as { key?: string }[]), ...((await ui.findAll({ type: 'Client' } as never)) as { key?: string }[])]
   return all.find(x => x.key?.replace(/~\d+$/, '') === key)?.key ?? key
 }
+// Settings shows one tab at a time.
+const openTab = async (ui: { press: (t: never) => Promise<unknown>; findAll: (q: never) => Promise<unknown[]> }, tab: string) => ui.press({ key: await keyOf(ui, `tab-${tab}`) } as never)
 // A switch is pressed by clicking its picture (the Client laid over it); the word beside it is plain text.
 const flip = async (ui: { post: (d: never, s?: never) => Promise<void>; findAll: (q: never) => Promise<unknown[]> }, key: string) => ui.post({ press: true } as never, { in: await keyOf(ui, `${key}-hit`) } as never)
 const word = async (ui: { find: (q: never) => Promise<unknown>; findAll: (q: never) => Promise<unknown[]> }, key: string) => {
@@ -104,10 +123,55 @@ test('Haiku picks model and effort; the run is exactly that pick', async ($, on)
 test('a chat that starts on a routine job runs on Sonnet, and moves up when a later message needs Opus', async ($, on) => {
   const w = await boot($, on, { answer: 'SONNET MEDIUM' })
   await say($, 'Write tests for every endpoint in the users module please')
-  expect(await step($, 'max')).toEqual({ model: 'claude-sonnet-5-5', effort: 'medium' })
+  expect(await step($, 'max')).toEqual({ model: 'sonnet', effort: 'medium' })
   w.answer = 'OPUS HIGH'
   await say($, 'Plan the move of the billing service to the new queue')
   expect(await step($, 'max')).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
+})
+
+test('models: no version is written in; a pick keeps the version the chat is on, else the short name for the newest', async ($, on) => {
+  for (const id of Object.values(L.MODELS)) expect(/\d/.test(id)).toBe(false)
+  await boot($, on, { answer: 'OPUS HIGH SOLO' })
+  await say($, 'Plan the move of the billing service to the new queue')
+  expect((await step($, 'medium', 'claude-opus-5-6')).model).toBe('claude-opus-5-6') // the person's own Opus, not another one
+  expect((await step($, 'medium', 'claude-opus-9-1')).model).toBe('claude-opus-9-1') // a release this mod has never heard of
+  expect((await step($, 'medium', 'claude-sonnet-5-6')).model).toBe('opus') // another family: Claude Code's newest
+})
+
+test('models: in a locked chat a version picked with /model is followed, and the family stays', async ($, on) => {
+  const w = await boot($, on, { answer: 'OPUS MEDIUM SOLO SAME', ctx: 125_000, history: ['Redesign the pricing page'] })
+  await say($, 'Redesign the pricing page')
+  expect((await step($, 'medium', 'claude-opus-5-5')).model).toBe('claude-opus-5-5')
+  w.answer = 'SONNET LOW SOLO SAME'
+  await say($, 'make the heading a bit bigger')
+  expect((await step($, 'medium', 'claude-opus-5-6')).model).toBe('claude-opus-5-6')
+})
+
+test('models: in a locked chat, picking another family with /model never moves it to a newer version of the one it is on', async ($, on) => {
+  await boot($, on, { answer: 'OPUS MEDIUM SOLO SAME', ctx: 125_000, history: ['Redesign the pricing page'] })
+  await say($, 'Redesign the pricing page')
+  expect((await step($, 'medium', 'claude-opus-5-5')).model).toBe('claude-opus-5-5')
+  await say($, 'now the footer of the pricing page')
+  expect((await step($, 'medium', 'claude-sonnet-5-6')).model).toBe('claude-opus-5-5') // 'opus' would be 5.6 and re-write the cache
+})
+
+test('the model check leaves room for a model that always thinks, at low effort', async ($, on) => {
+  const w = await boot($, on, { answer: 'SONNET MEDIUM SOLO' })
+  await say($, 'Write a CSV export for the reports screen')
+  expect(w.check).toEqual({ model: 'sonnet', maxTokens: 2000, effort: 'low' })
+})
+
+test('call-only plugins are listed by name under their own line; the others keep a description', () => {
+  const out = L.trimListing('- graphify: Any codebase question\n- superpowers:brainstorming: You MUST use this before any creative work\n- superpowers:writing-plans: Use when you have a spec\n- taste-skill:design-taste-frontend: Anti-slop frontend skill\n- impeccable:impeccable: Use when the user wants to design')
+  expect(out.split('\n')).toEqual(['- graphify: Any codebase question', L.ON_DEMAND_NOTE, '- impeccable: impeccable (Use when the user wants to design)', L.CALL_ONLY_NOTE, '- superpowers: brainstorming; writing-plans', '- taste-skill: design-taste-frontend'])
+  expect(out).not.toContain('MUST')
+  expect(L.trimListing('- superpowers:brainstorming: You MUST use this')).toBe(`${L.CALL_ONLY_NOTE}\n- superpowers: brainstorming`)
+})
+
+test('models: a full id pinned in the store wins over the chat version', () => {
+  expect(L.modelFor('claude-opus-5-5', 'claude-opus-5-6')).toBe('claude-opus-5-5')
+  expect(L.modelFor('opus', undefined)).toBe('opus')
+  expect(L.modelFor('sonnet', 'claude-fable-5-2')).toBe('sonnet')
 })
 
 test('the check can pick xhigh, and Max effort caps it', async ($, on) => {
@@ -129,7 +193,7 @@ test('max effort set later (or in another chat) caps a HEAVY route at high', asy
 test('NORMAL prompt runs on Sonnet medium; max is capped to xhigh even with routing off', async ($, on) => {
   await boot($, on, { answer: 'NORMAL' })
   await say($, 'Add a dark mode toggle to the settings page please')
-  expect(await step($, 'max')).toEqual({ model: 'claude-sonnet-5-5', effort: 'medium' })
+  expect(await step($, 'max')).toEqual({ model: 'sonnet', effort: 'medium' })
   await $.command.run({ command: 'route', args: 'off', origin: { kind: 'composer' } } as never)
   expect(await step($, 'max')).toEqual({ model: 'claude-opus-5-5', effort: 'xhigh' })
 })
@@ -148,7 +212,7 @@ test('prefix override skips the check, short follow-ups are checked too, machine
 test('search helpers go to Haiku; other helpers and named models keep theirs', async ($, on) => {
   await boot($, on)
   const spawn = async (a: object) => ((await $.agent.spawn({ description: 'd', prompt: 'x', ...a } as never)) as { model: string }).model
-  expect(await spawn({ subagentType: 'Explore' })).toBe('claude-haiku-5-5')
+  expect(await spawn({ subagentType: 'Explore' })).toBe('haiku')
   expect(await spawn({ subagentType: 'general-purpose' })).toBe('x')
   expect(await spawn({ subagentType: 'claude-code-guide' })).toBe('x')
   expect(await spawn({ subagentType: 'Explore', model: 'opus' })).toBe('opus')
@@ -159,9 +223,9 @@ test('escalation: the same command failing twice steps Sonnet medium up to Sonne
   await say($, 'Make the failing date parser tests pass please')
   await $.turn.start({ text: 'x', turnId: 't1' } as never)
   await $.tool.call({ tool: 'Bash', command: 'npm test' } as never)
-  expect((await step($)).model).toBe('claude-sonnet-5-5')
+  expect((await step($)).model).toBe('sonnet')
   await $.tool.call({ tool: 'Bash', command: 'npm test' } as never)
-  expect(await step($, 'max')).toEqual({ model: 'claude-sonnet-5-5', effort: 'high' })
+  expect(await step($, 'max')).toEqual({ model: 'sonnet', effort: 'high' })
 })
 
 test('on Opus a correction does not raise the effort: the check decides (look-and-feel stays medium, a failed bug fix goes high)', async ($, on) => {
@@ -197,7 +261,7 @@ test('a new task moves down to Sonnet in a short chat; within the same task the 
   expect((await step($)).model).toBe('claude-opus-5-5')
   w.answer = 'SONNET LOW SOLO NEW'
   await say($, 'What does the --force flag of git push do?')
-  expect(await step($)).toEqual({ model: 'claude-sonnet-5-5', effort: 'low' })
+  expect(await step($)).toEqual({ model: 'sonnet', effort: 'low' })
 })
 
 test('model lock: a long chat on Opus stays on Opus; effort still follows the task', async ($, on) => {
@@ -232,7 +296,7 @@ test('a new task in a locked Opus chat that only needs Sonnet: shortened in plac
   expect(r).toMatchObject({ drop: expect.stringContaining('new task') })
   for (let i = 0; i < 50 && !w.submitted.includes('Rename the variable cnt to count in utils.ts'); i++) await w.clock!.advance(10)
   expect(w.commands).toEqual(['compact'])
-  expect(await step($)).toEqual({ model: 'claude-sonnet-5-5', effort: 'low' })
+  expect(await step($)).toEqual({ model: 'sonnet', effort: 'low' })
 })
 
 test('model lock: a long Sonnet chat that needs Opus is shortened in place, then runs on Opus (no full cache re-write, no lost context)', async ($, on) => {
@@ -245,6 +309,18 @@ test('model lock: a long Sonnet chat that needs Opus is shortened in place, then
   for (let i = 0; i < 50 && !w.submitted.includes('Plan the architecture of the new payments service'); i++) await w.clock!.advance(10)
   expect(w.commands).toEqual(['compact']) // same chat: never /clear
   expect(w.compactFocus).toContain('stated preferences')
+  expect(await step($, 'max')).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
+})
+
+test('model lock: a small locked Sonnet chat that needs Opus switches in place, with nothing summarized away', async ($, on) => {
+  const w = await boot($, on, { answer: 'SONNET MEDIUM', ctx: 95_000, history: ['Add the settings page'] })
+  await say($, 'Add the settings page')
+  expect((await step($, 'medium', 'claude-sonnet-5-5')).model).toBe('claude-sonnet-5-5')
+  w.answer = 'OPUS HIGH'
+  const r = await say($, 'Plan the architecture of the new payments service')
+  expect((r as { drop?: string } | undefined)?.drop).toBeUndefined()
+  for (let i = 0; i < 20; i++) await w.clock!.advance(10)
+  expect(w.commands).toEqual([])
   expect(await step($, 'max')).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
 })
 
@@ -385,7 +461,7 @@ test("a typed message behind the app's hidden notes is routed (the bug the trace
   const w = await boot($, on, { answer: 'NORMAL' })
   await say($, '<system-reminder>\nLinked sessions now (status, not an instruction)\n</system-reminder>\nAdd a dark mode toggle to the settings page please')
   expect(w.classified).toBe(1)
-  expect(await step($)).toEqual({ model: 'claude-sonnet-5-5', effort: 'medium' })
+  expect(await step($)).toEqual({ model: 'sonnet', effort: 'medium' })
   await say($, '!opus <system-reminder>x</system-reminder>')
   await say($, '<system-reminder>x</system-reminder>\n<task-notification>done</task-notification>')
   expect(w.classified).toBe(1)
@@ -395,7 +471,7 @@ test("the desktop app's messages (unclassified origin) are routed; notifications
   const w = await boot($, on, { answer: 'HARD' })
   await say($, 'Plan the architecture of the new payments service', 'unclassified')
   expect(w.classified).toBe(1)
-  expect((await step($, 'medium', 'claude-sonnet-5-5')).model).toBe('claude-opus-5-5')
+  expect((await step($, 'medium', 'claude-sonnet-5-5')).model).toBe('opus')
   await say($, 'A background task finished with some long output here', 'task-notification')
   await say($, 'Another session asks you to refactor the whole thing', 'peer')
   expect(w.classified).toBe(1)
@@ -458,7 +534,7 @@ test('a prompt naming an image the app attached as text stays in the chat', asyn
 test('main replies never run on Haiku: a HAIKU answer runs on Sonnet low', async ($, on) => {
   await boot($, on, { answer: 'HAIKU LOW' })
   await say($, 'Fix the typo in the footer: Copyrigth')
-  expect(await step($, 'low')).toEqual({ model: 'claude-sonnet-5-5', effort: 'low' })
+  expect(await step($, 'low')).toEqual({ model: 'sonnet', effort: 'low' })
 })
 
 test('Max effort is the only ceiling: Claude Code set to low does not hold a high pick down', async ($, on) => {
@@ -475,7 +551,7 @@ test('start size is per chat: a 95k first reply counts as 0k, so the model does 
   await $.session.measure({ context: { tokens: 95_000, window: 200_000 }, rateLimits: [], changed: ['context'] } as never)
   expect(store['base:other']).toBe(95_000)
   await say($, 'Add a settings page')
-  expect(await step($)).toEqual({ model: 'claude-sonnet-5-5', effort: 'medium' })
+  expect(await step($)).toEqual({ model: 'sonnet', effort: 'medium' })
   w.ctx = 120_000 // 25k of growth: still free
   w.answer = 'OPUS MEDIUM'
   await say($, 'Plan the billing rewrite')
@@ -514,28 +590,28 @@ test('a cold cache frees the model: over an hour away it may leave Opus, under a
   expect((await step($)).model).toBe('claude-opus-5-5')
   await w.clock!.advance(1_800_001 + 1_800_000)
   await say($, 'Rename the other helper as well')
-  expect((await step($)).model).toBe('claude-sonnet-5-5')
+  expect((await step($)).model).toBe('sonnet')
 })
 
 test('a typed /compact frees the model for the next message, once', async ($, on) => {
   const w = await boot($, on, { answer: 'OPUS HIGH', ctx: 45_000, history: ['Plan the rewrite'] })
   await say($, 'Plan the rewrite')
   await step($)
-  w.ctx = 100_000
+  w.ctx = 110_000
   await $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'x', toolUses: [] }] } as never)
-  w.ctx = 100_000 // still past the lock after the summary
+  w.ctx = 110_000 // still past the lock after the summary, and big enough (65k) that moving up shortens first
   w.answer = 'SONNET LOW SAME'
   await say($, 'Rename the helper in that file')
-  expect((await step($)).model).toBe('claude-sonnet-5-5')
+  expect((await step($)).model).toBe('sonnet')
   w.answer = 'OPUS HIGH SAME'
   await say($, 'Rename the other helper as well')
-  expect(await step($)).toEqual({ model: 'claude-sonnet-5-5', effort: 'high' })
+  expect(await step($)).toEqual({ model: 'sonnet', effort: 'high' })
 })
 
 test('moving up in a long chat shortens it in place, then runs on the new model', async ($, on) => {
   const w = await boot($, on, { answer: 'SONNET MEDIUM', history: ['Restart the dev server'] })
   await say($, 'Restart the dev server')
-  expect((await step($)).model).toBe('claude-sonnet-5-5')
+  expect((await step($)).model).toBe('sonnet')
   w.answer = 'OPUS HIGH'
   w.ctx = 125_000 // 80k of chat: locked, so a switch would re-write it all
   const r = await say($, 'Now work out why the checkout total is wrong after a coupon')
@@ -581,6 +657,7 @@ test('All chats in Settings turns Autopilot off everywhere: the card goes, promp
   expect(await step($, 'medium', 'claude-sonnet-5-5')).toEqual({ model: 'claude-sonnet-5-5', effort: 'medium' })
   await flip(ui, 'p-all')
   expect(w.store!.off).toBe(false)
+  await ui.press({ key: await keyOf(ui, 'prefs-done') } as never)
   expect(await cardCount(ui)).toBe(2)
   await ui.unmount()
 })
@@ -631,14 +708,18 @@ test('settings: ⚙ beside ＋ opens a card of On/Off options and sizes, saved f
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
   expect(await ui.find({ key: await keyOf(ui, 'p-ask-b') } as never)).toBeUndefined()
   await ui.press({ key: await keyOf(ui, 'prefs') } as never)
-  expect((await word(ui, 'p-ask-b'))).toBe('Off') // automatic by default
+  await openTab(ui, 'help')
   expect((await word(ui, 'p-stepup-b'))).toBe('On')
+  expect(await word(ui, 'p-ask-b')).toBeUndefined() // one tab at a time
+  await openTab(ui, 'long')
+  expect((await word(ui, 'p-ask-b'))).toBe('Off') // automatic by default
   await flip(ui, 'p-ask')
   expect(w.store!.ask).toBe('on')
   expect((await ui.find({ type: 'Button', key: await keyOf(ui, 'longAt-150000') } as never))?.props.label).toBe('✓ Later')
   await ui.press({ key: await keyOf(ui, 'longAt-0') } as never)
   expect(w.store!.longAt).toBe(0)
   expect((await ui.find({ type: 'Button', key: await keyOf(ui, 'longAt-0') } as never))?.props.label).toBe('✓ Never')
+  await openTab(ui, 'main')
   await flip(ui, 'p-route')
   expect(w.store!.mode).toBe('off')
   await ui.press({ key: await keyOf(ui, 'reset-b') } as never)
@@ -652,7 +733,8 @@ test('desktop: Settings options are switches; a click on one flips it, slides it
   const w = await boot($, on, { store: {} })
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
   await ui.press({ key: await keyOf(ui, 'prefs') } as never)
-  expect(await ui.find({ type: 'Button', key: await keyOf(ui, 'prefs') } as never)).toBeDefined() // the ⚙ that opened Settings stays
+  expect(await cardCount(ui)).toBe(0) // Settings takes the place of the bar's cards
+  await openTab(ui, 'long')
   const pics = async () => (await ui.findAll({ type: 'Svg' } as never)) as { props: { alt?: string; source?: string } }[]
   const ons = (await pics()).filter(x => x.props.alt === 'On').length
   expect(await word(ui, 'p-ask-b')).toBe('Off')
@@ -671,11 +753,11 @@ test('desktop: a press renames the band buttons and switch click layers, so the 
   const gear = await keyOf(ui, 'prefs')
   await ui.press({ key: gear } as never)
   expect(await ui.find({ type: 'Button', key: gear } as never)).toBeUndefined()
+  await openTab(ui, 'long')
   const hit = await keyOf(ui, 'p-ask-hit')
   await flip(ui, 'p-ask')
   expect(await ui.find({ type: 'Client', key: hit } as never)).toBeUndefined()
   expect(await ui.find({ type: 'Client', key: await keyOf(ui, 'p-ask-hit') } as never)).toBeDefined()
-  expect(await ui.find({ type: 'Button', key: await keyOf(ui, 'prefs') } as never)).toBeDefined()
   expect(await word(ui, 'p-ask-b')).toBe('On')
   await ui.unmount()
   const term = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', ...BAND })
@@ -689,10 +771,12 @@ for (const surface of ['terminal', 'vscode', 'mobile'] as const) test(`settings 
   const ui = await $.ui.mount({ plugin: PLUGIN, surface, ...BAND })
   await ui.press({ key: await keyOf(ui, 'prefs') } as never)
   const press = (key: string) => (surface === 'terminal' ? flip(ui, key) : ui.press({ key: `${key}-b` } as never))
+  await openTab(ui, 'long')
   expect(await word(ui, 'p-ask-b')).toMatch(/^(○ )?Off$/)
   await press('p-ask')
   expect(w.store!.ask).toBe('on')
   expect(await word(ui, 'p-ask-b')).toMatch(/^(● )?On$/)
+  await openTab(ui, 'main')
   await press('p-route')
   expect(w.store!.mode).toBe('off')
   await ui.unmount()
@@ -745,7 +829,7 @@ test('ask first also covers the move up: a Shorten card, nothing compacted; Keep
   await w.clock!.advance(100)
   expect(w.submitted).toContain('Plan the architecture of the new payments service') // re-sent by the mod, so not routed again
   expect(w.commands).toEqual([])
-  expect(await step($, 'max', 'claude-sonnet-5-5')).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
+  expect(await step($, 'max', 'claude-sonnet-5-5')).toEqual({ model: 'opus', effort: 'high' })
   await ui.unmount()
 })
 
@@ -756,6 +840,119 @@ test('ask first, Shorten: the chat is compacted in place and the message continu
   await ui.press({ key: await keyOf(ui, 'fresh') } as never)
   for (let i = 0; i < 50 && !w.submitted.includes('Now make the error text red under each field'); i++) await w.clock!.advance(10)
   expect(w.commands).toEqual(['compact'])
+  await ui.unmount()
+})
+
+// ---------- Compact + Clear with "ask first": the card says it clears, and offers Compact too
+const clearAsk = async ($: Engine, on: On, press: string) => {
+  const w = await boot($, on, { store: { ask: 'on', shortenHow: 1 }, answer: 'NORMAL NEW', ctx: 150_000, history: ['Finish the login page validation messages'] })
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  const r = await say($, 'Now write a CSV export for the reports screen')
+  expect(r).toMatchObject({ drop: expect.stringContaining('suggests clearing this chat') })
+  await w.clock!.advance(1000)
+  expect([w.commands, w.submitted]).toEqual([[], []]) // nothing happens before an answer
+  expect(await ui.find({ type: 'Text', text: /Clear this chat and start fresh/ } as never)).toBeDefined()
+  await ui.press({ key: await keyOf(ui, press) } as never)
+  await w.clock!.advance(3000)
+  expect(w.submitted).toEqual(['Now write a CSV export for the reports screen'])
+  expect(await ui.find({ type: 'Button', key: await keyOf(ui, 'keep') } as never)).toBeUndefined()
+  await ui.unmount()
+  return w
+}
+test('ask first with Compact + Clear: Clear clears the chat and starts fresh from the note', async ($, on) => {
+  const w = await clearAsk($, on, 'fresh')
+  expect(w.commands).toEqual(['clear'])
+  expect(w.appended.join()).toContain('Handoff note')
+})
+test('ask first with Compact + Clear: Compact keeps the chat', async ($, on) => {
+  const w = await clearAsk($, on, 'compact')
+  expect(w.commands).toEqual(['compact'])
+  expect(w.compactFocus).toContain('new, unrelated task')
+})
+test('ask first with Compact + Clear: Keep going does neither', async ($, on) => {
+  expect((await clearAsk($, on, 'keep')).commands).toEqual([])
+})
+test('ask first with Compact + Clear: a long chat on the same task offers to shorten, not to clear', async ($, on) => {
+  const w = await boot($, on, { store: { ask: 'on', shortenHow: 1 }, answer: 'NORMAL SAME', ctx: 250_000, history: ['Finish the login page validation messages'] })
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  expect(await say($, 'Now make the error text red under each field')).toMatchObject({ drop: expect.stringContaining('suggests shortening') })
+  expect(await ui.find({ type: 'Button', key: await keyOf(ui, 'compact') } as never)).toBeUndefined()
+  expect(w.commands).toEqual([])
+  await ui.unmount()
+})
+test('settings: the ask switch sits under the Compact + Clear choice and names what it asks about', async ($, on) => {
+  const w = await boot($, on, { store: {} })
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  await ui.press({ key: await keyOf(ui, 'prefs') } as never)
+  const texts = async () => ui2text(ui as never)
+  await openTab(ui, 'long')
+  expect(await texts()).toContain('Ask before compacting')
+  await ui.press({ key: await keyOf(ui, 'shortenHow-1') } as never)
+  const all = await texts(), at = (s: string) => all.indexOf(s)
+  expect(at('Ask before compacting or clearing')).toBeGreaterThan(at('How to shorten a chat'))
+  expect(at('Helpers in a swarm')).toBe(-1) // on the Saving tokens tab
+  await flip(ui, 'p-ask')
+  expect([w.store!.shortenHow, w.store!.ask]).toEqual([1, 'on'])
+  await ui.unmount()
+})
+
+// ---------- Usage: the number the Claude app shows
+const card = (five: number | undefined, resetsAt: string | null = '2026-10-19T04:30:00.000Z') => JSON.stringify({ plan: { status: 'ok', plan: 'Pro', windows: [...(five === undefined ? [] : [{ label: '5-hour limit', percentUsed: five, resetsAt }]), { label: 'Weekly · all models', percentUsed: 61, resetsAt: '2026-10-22T06:00:00.000Z' }] } })
+const own = ($: Engine, pct: number, changed: string[]) => $.session.measure({ context: { tokens: 1000, window: 200_000 }, rateLimits: [{ kind: 'five_hour', percentUsed: pct, resetsAt: '2026-10-19T04:30:00.000Z' }], changed } as never)
+
+test("usage: the bar shows the app's own figure, the account address is not read, and other chats get it too", async ($, on) => {
+  const w = await boot($, on, { app: card(47), five: 76 })
+  await w.clock!.advance(6000)
+  expect(await barText($)).toContain('47%')
+  expect(await barText($)).toContain('61%')
+  expect(w.fetches).toBe(0)
+  expect(JSON.parse(Object.entries(w.files).find(([k]) => k.endsWith('usage.json'))![1]).five).toMatchObject({ pct: 47, app: true })
+  await own($, 52, ['rateLimits']) // a chat's own figure does not move it away from what the app shows
+  expect(await barText($)).toContain('47%')
+})
+
+test('usage: a reset shows within half a minute and the old number does not come back with the next replies', async ($, on) => {
+  const w = await boot($, on, { app: card(47) })
+  await own($, 47, ['context', 'rateLimits'])
+  await w.clock!.advance(6000)
+  w.app = card(undefined)
+  await w.clock!.advance(30_000)
+  expect(await barText($)).toContain(' 0%')
+  for (let i = 0; i < 3; i++) { await own($, 47, ['context']); await w.clock!.advance(5000) }
+  expect(await barText($)).not.toContain('47%')
+})
+
+test('usage: the same after a reset where the app has no usage card, from the account address', async ($, on) => {
+  const w = await boot($, on, { five: 47 })
+  await own($, 47, ['context', 'rateLimits'])
+  await w.clock!.advance(6000)
+  expect(await barText($)).toContain('47%')
+  w.five = 0
+  await w.clock!.advance(30_000)
+  await own($, 47, ['context'])
+  await own($, 47, ['rateLimits']) // the limit status changed, the figure did not
+  expect(await barText($)).not.toContain('47%')
+  expect(w.appCalls).toBe(1) // not there: not asked again every few seconds
+})
+
+test('usage: when the app cannot say right now, the account address answers, and the app is asked again', async ($, on) => {
+  const w = await boot($, on, { app: '{"plan":{"status":"unavailable"}}', five: 33 })
+  await w.clock!.advance(1000)
+  expect(await barText($)).toContain('33%')
+  w.app = card(35)
+  await w.clock!.advance(35_000)
+  expect(await barText($)).toContain('35%')
+})
+
+test('settings: the before and now table', async ($, on) => {
+  const T = (n: number, usd: number, sec: number) => ({ n, usd: n * usd, sec: n * sec })
+  await boot($, on, { store: {}, compare: JSON.stringify({ since: Date.parse('2026-10-19T02:00:00Z'), before: [T(9, 0.3, 30), T(9, 1, 180), T(9, 3.4, 840)], now: [T(5, 0.24, 30), T(1, 1, 60), T(0, 0, 0)] }) })
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  await ui.press({ key: await keyOf(ui, 'prefs') } as never)
+  await last.clock!.advance(50)
+  await openTab(ui, 'compare')
+  const all = await ui2text(ui as never)
+  for (const s of ['One message', '$0.30 · 30s', '$0.24 · 30s', '−20% · same', '1 of 5 messages', '$3.40 · 14 min']) expect(all).toContain(s)
   await ui.unmount()
 })
 
@@ -785,7 +982,7 @@ test('settings: search helpers keep their model and stuck turns stay put when th
   await $.turn.start({ text: 'x', turnId: 't1' } as never)
   await $.tool.call({ tool: 'Bash', command: 'npm test' } as never)
   await $.tool.call({ tool: 'Bash', command: 'npm test' } as never)
-  expect(await step($)).toEqual({ model: 'claude-sonnet-5-5', effort: 'medium' })
+  expect(await step($)).toEqual({ model: 'sonnet', effort: 'medium' })
 })
 
 test('graphify: skipped in a folder that is not a repository and has no map', async ($, on) => {
@@ -838,9 +1035,9 @@ test('plugins only when asked: other plugins\' skills are listed by name, start-
   const r = await $.prompt.attachment({ type: 'skill_listing', text: listing, origin: { kind: 'engine' } } as never) as { text: string }
   expect(r.text).toContain('- graphify: Use for any codebase question')
   expect(r.text).toContain('- anthropic-skills:docs: Docs are the default')
-  expect(r.text).toContain('- agent-skills: build, spec')
+  expect(r.text).toContain('- agent-skills: build (Implement tasks incrementally); spec (Write a spec)') // names keep the start of their description
   expect(r.text).toContain('- productivity: start')
-  expect(r.text).not.toContain('Implement tasks')
+  expect(r.text).not.toContain('- agent-skills:build:') // the full entry is replaced by the short one
   expect(r.text).not.toContain('more about spec')
   const start = 'The user started this session without a folder.\n<EXTREMELY_IMPORTANT>\nYou have superpowers.\nlong text\n</EXTREMELY_IMPORTANT>'
   expect(await $.prompt.attachment({ type: 'hook_additional_context', text: start, origin: { kind: 'hook', event: 'SessionStart' } } as never)).toEqual({ text: 'The user started this session without a folder.' })
@@ -872,7 +1069,7 @@ test('/why shows the pick for the last message; near a limit one warning is reco
   await say($, 'Rewrite the about section so it sounds more professional')
   for (let i = 0; i < 20; i++) await w.clock!.advance(10)
   const r = await $.command.run({ command: 'why', args: '' } as never)
-  expect((r as { text: string }).text).toContain('"Rewrite the about section so it sounds more professional" → Opus · medium')
+  expect((r as { text: string }).text).toContain('"Rewrite the about section so it sounds more professional" → Opus Medium')
   expect(typeof w.store!['warned-five']).toBe('string')
 })
 
@@ -895,6 +1092,7 @@ test('add-ons: graphify is offered once at first run and installed only on a pre
   expect(w.store!.addonsSeen).toBe(true)
   expect(await ui.find({ type: 'Button', key: await keyOf(ui, 'addons-yes') } as never)).toBeUndefined()
   await ui.press({ key: await keyOf(ui, 'prefs') } as never)
+  await openTab(ui, 'tools')
   await ui.press({ key: await keyOf(ui, 'why-b') } as never)
   expect(await ui.find({ type: 'Text', text: /No model picks logged/ } as never)).toBeDefined()
   await ui.unmount()
@@ -907,19 +1105,19 @@ const compose = async ($: Engine, _on: On) => {
 test('every chat gets the Lean code rule after the engine\'s prompt; the map rule only where a map exists', async ($, on) => {
   await boot($, on, { hasGraph: true })
   const s = await compose($, on)
-  expect(s.map(x => x.id)).toEqual(['intro', 'autopilot:lean', 'autopilot:graph'])
+  expect(s.map(x => x.id)).toEqual(['intro', 'autopilot:lean', 'autopilot:swarm', 'autopilot:graph'])
   expect(s[1]!.scope).toBe('session')
   expect(s[1]!.text).toContain('Writing, advice, design and explanations')
 })
 
-test('no rules when Lean code is off and there is no map', async ($, on) => {
-  await boot($, on, { store: { lean: 'off' }, hasGraph: false })
+test('no rules when Lean code and swarming are off and there is no map', async ($, on) => {
+  await boot($, on, { store: { lean: 'off', swarm: 'off' }, hasGraph: false })
   expect((await compose($, on)).map(x => x.id)).toEqual(['intro'])
 })
 
 test('no map rule when CLAUDE.md already has one', async ($, on) => {
   const w = await boot($, on, { hasGraph: true, files: { ['*/.claude/CLAUDE.md']: '## graphify\nrules' } })
-  expect((await compose($, on)).map(x => x.id)).toEqual(['intro', 'autopilot:lean'])
+  expect((await compose($, on)).map(x => x.id)).toEqual(['intro', 'autopilot:lean', 'autopilot:swarm'])
   void w
 })
 
@@ -1006,6 +1204,7 @@ test('Clean: scan shows findings, turn off runs only on a press, and delete asks
   const w = await boot($, on, { store: {}, cleanOut: { scan } })
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
   await ui.press({ key: await keyOf(ui, 'prefs') } as never)
+  await openTab(ui, 'tools')
   await ui.press({ key: await keyOf(ui, 'clean-b') } as never)
   expect(w.cleanRuns).toEqual(['scan lean']) // plugins are listed by name only, so the scan counts names, not descriptions
   expect((await ui.find({ type: 'Button', key: await keyOf(ui, 'off') } as never))?.props.label).toBe('Turn off 2') // the duplicate still in use is not ticked
@@ -1020,6 +1219,7 @@ test('Clean: Keep turned off deletes nothing; /clean restore runs the undo', asy
   const w = await boot($, on, { store: {}, cleanOut: { scan: { items: [{ id: 'skill:a', kind: 'skill', name: 'a', reason: 'r', tokens: 1, pick: true }], notes: [], names: [], claudeMd: '' }, restore: { restored: 1 } } })
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
   await ui.press({ key: await keyOf(ui, 'prefs') } as never)
+  await openTab(ui, 'tools')
   await ui.press({ key: await keyOf(ui, 'clean-b') } as never)
   await ui.press({ key: await keyOf(ui, 'off') } as never)
   await ui.press({ key: await keyOf(ui, 'keep') } as never)
@@ -1033,6 +1233,7 @@ test('Clean: the full check shows this month\'s chats, suggests changes, and Fix
   const w = await boot($, on, { store: { longAt: 150_000 }, cleanOut: { scan } })
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
   await ui.press({ key: await keyOf(ui, 'prefs') } as never)
+  await openTab(ui, 'tools')
   await ui.press({ key: await keyOf(ui, 'clean-b') } as never)
   expect(await ui.find({ type: 'Text', text: /about 82k tokens, and 6 went past 150k/ } as never)).toBeDefined()
   expect(await ui.find({ type: 'Button', key: await keyOf(ui, 'off') } as never)).toBeFalsy() // nothing to turn off
@@ -1103,6 +1304,227 @@ test('hand-off: each helper is measured against doing the work in the chat, and 
   expect(w.submitted.at(-1)).not.toContain(L.HAND_MARK)
 })
 
+// ---------- Swarm: a big job in separate parts goes to several Sonnet helpers at once, led by Opus
+const JOB = 'Write a test file for every module in src, there are twelve of them'
+const start = ($: Engine, type = 'autopilot:worker') => $.agent.spawn({ description: 'd', prompt: 'x', subagentType: type } as never) as Promise<{ deny?: string; agentId?: string }>
+const finish = async ($: Engine, id: string, steps = 20, usage: object = handUse) => {
+  for (let i = 0; i < steps; i++) for await (const _ of $.turn.step({ turnId: `h-${id}`, index: i, model: 'claude-sonnet-5-6', effort: 'medium', messageCount: 1, agentId: id } as never)) { /* drain */ }
+  await $.turn.complete({ turnId: `h-${id}`, agentId: id, reason: 'answer', answer: 'done', durationMs: 1, isAborted: false, usage: { ...usage, model: 'claude-sonnet-5-6' } } as never)
+}
+const barText = async ($: Engine) => {
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  const alts = ((await ui.findAll({ type: 'Svg' } as never)) as { props: { alt?: string } }[]).map(x => x.props.alt ?? '').join('|')
+  await ui.unmount()
+  return alts
+}
+
+test('swarm: on by default; a job in separate parts gets the swarm note and an Opus lead at high effort, also when Sonnet was picked', async ($, on) => {
+  const w = await boot($, on, { answer: 'SONNET MEDIUM SWARM', store: {} })
+  await say($, JOB)
+  expect(w.submitted.at(-1)).toContain(JOB)
+  expect(w.submitted.at(-1)!.split(L.SWARM_MARK).length).toBe(2)
+  expect(w.submitted.at(-1)).toContain('Split it into 2 to 5 parts')
+  expect(w.toasts!.join()).toContain('Opus plans it and Sonnet helpers')
+  expect(await step($, 'max')).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
+  w.answer = 'OPUS XHIGH SOLO'
+  await say($, 'Is this sign-in code safe against replayed tokens?')
+  expect(w.submitted.at(-1)).not.toContain(L.SWARM_MARK)
+})
+
+test('swarm: never with a file attached, on a locked model, on a fixed model, near the usage limit or with the setting off', async ($, on) => {
+  const w = await boot($, on, { answer: 'OPUS HIGH SWARM', store: {}, five: 90 })
+  await w.clock!.advance(6000)
+  await say($, JOB)
+  expect(w.submitted.at(-1)).toBe(JOB) // 90% of the 5-hour limit used: the parts could be cut off half done
+  w.five = 40
+  await w.clock!.advance(120_000)
+  await say($, `${JOB}, please`)
+  expect(w.submitted.at(-1)).toContain(L.SWARM_MARK)
+  await $.prompt.submit({ text: 'Turn all of these into separate pages', origin: { kind: 'composer' }, wait: false, attachments: [{ kind: 'image' }] } as never)
+  expect(w.submitted.at(-1)).toBe('Turn all of these into separate pages')
+  await say($, '?fable')
+  await say($, 'Document every endpoint in the api folder, one page each')
+  expect(w.submitted.at(-1)).toBe('Document every endpoint in the api folder, one page each')
+  await say($, '?on')
+  w.store!.swarm = 'off'
+  await say($, 'Translate every page in the docs folder to Malay')
+  expect(w.submitted.at(-1)).toBe('Translate every page in the docs folder to Malay')
+  w.store!.hand = 'on' // the single helper is its own setting, and takes the job when no swarm may
+  await say($, 'Translate every page in the docs folder to Tamil')
+  expect(w.submitted.at(-1)).toContain('Spawn autopilot:worker')
+  expect(w.submitted.at(-1)).not.toContain(L.SWARM_MARK)
+  w.store!.swarm = 'on'
+  await $.command.run({ command: 'route', args: 'sonnet' } as never)
+  await say($, 'Translate every page in the docs folder to Chinese')
+  expect(w.submitted.at(-1)).toBe('Translate every page in the docs folder to Chinese')
+})
+
+test('swarm: no more helpers at once than the setting, also when they are all started in one message', async ($, on) => {
+  const w = await boot($, on, { answer: 'OPUS HIGH SWARM', store: { swarmMax: 3 }, many: 0 })
+  await say($, JOB)
+  expect(w.submitted.at(-1)).toContain('Split it into 2 to 3 parts')
+  const all = await Promise.all([1, 2, 3, 4, 5].map(() => start($)))
+  expect(all.filter(r => r.agentId).length).toBe(3)
+  expect(all.filter(r => r.deny).map(r => r.deny)).toEqual([L.swarmFull(3), L.swarmFull(3)])
+  expect((await start($, 'Explore')).deny).toBeUndefined() // other helpers are not counted
+  await finish($, all.find(r => r.agentId)!.agentId!)
+  expect((await start($)).deny).toBeUndefined()
+  expect((await start($)).deny).toBe(L.swarmFull(3))
+})
+
+test('swarm: the bar counts the helpers, and the whole swarm is measured once, when the last one is in', async ($, on) => {
+  const w = await boot($, on, { answer: 'OPUS HIGH SWARM', store: {}, ctx: 60_000, many: 0 })
+  await say($, JOB)
+  await step($)
+  for (let i = 0; i < 3; i++) await start($)
+  expect(await barText($)).toContain('swarm: 3 of 3 helpers working')
+  await finish($, 'a2')
+  expect(await barText($)).toContain('swarm: 2 of 3 helpers working')
+  expect(w.store!.swarmTally).toBeUndefined()
+  await finish($, 'a1')
+  await finish($, 'a3')
+  expect(await barText($)).not.toContain('working')
+  const t = w.store!.swarmTally as L.HandTally
+  expect([t.n, t.last.length, t.paused]).toEqual([1, 1, false])
+  expect(t.saved).toBeGreaterThan(0)
+  expect(w.store!.handTally).toBeUndefined()
+  expect(w.toasts!.filter(x => x.includes('3 helpers did 60 steps')).length).toBe(1)
+  expect(String(await $.command.run({ command: 'why', args: '' } as never).then(r => (r as { text?: string }).text))).toContain('Swarm: 3 helpers did 60 steps')
+})
+
+test('swarm: a helper that stopped without a count, or was never heard of again, holds nothing up', { timeoutMs: 30_000 }, async ($, on) => {
+  const w = await boot($, on, { answer: 'OPUS HIGH SWARM', store: { swarmMax: 3 }, many: 0 })
+  await say($, JOB)
+  for (let i = 0; i < 3; i++) await start($)
+  await $.turn.complete({ turnId: 'h', agentId: 'a1', reason: 'aborted', answer: '', durationMs: 1, isAborted: true } as never)
+  expect(await barText($)).toContain('swarm: 2 of 2 helpers working')
+  expect((await start($)).deny).toBeUndefined()
+  expect((await start($)).deny).toBe(L.swarmFull(3))
+  await w.clock!.set(Date.parse('2026-10-19T03:30:00Z'))
+  expect((await start($)).deny).toBeUndefined() // an hour without a step
+  await $.session.end({ reason: 'clear' } as never)
+  for (let i = 0; i < 3; i++) expect((await start($)).deny).toBeUndefined()
+})
+
+test('swarm: five that cost more together stop it from starting by itself; /swarm still works and the switch lifts the pause', async ($, on) => {
+  const w = await boot($, on, { answer: 'OPUS HIGH SWARM', store: { swarmTally: { n: 5, saved: -1, last: [-0.2, -0.2, -0.2, -0.2, -0.2], paused: true } }, many: 0 })
+  await say($, JOB)
+  expect(w.submitted.at(-1)).toBe(JOB)
+  expect((await compose($, on)).map(x => x.id)).not.toContain('autopilot:swarm')
+  await $.command.run({ command: 'swarm', args: 'convert every page in docs to Markdown' } as never)
+  await w.clock!.advance(400)
+  expect(w.submitted.at(-1)).toContain(L.SWARM_MARK)
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  await ui.press({ key: await keyOf(ui, 'prefs') } as never)
+  await openTab(ui, 'save')
+  await flip(ui, 'p-swarm')
+  await flip(ui, 'p-swarm')
+  await ui.unmount()
+  expect([w.store!.swarm, w.store!.swarmTally]).toEqual(['on', undefined])
+  await say($, 'Write a test file for every page in the app folder')
+  expect(w.submitted.at(-1)).toContain(L.SWARM_MARK)
+})
+
+test('swarm: a losing one is said as it is, and the fifth pauses it', async ($, on) => {
+  const w = await boot($, on, { answer: 'OPUS HIGH SWARM', store: { swarmTally: { n: 4, saved: -0.4, last: [-0.1, -0.1, -0.1, -0.1] } }, many: 0 })
+  await say($, JOB)
+  await step($)
+  await start($)
+  await finish($, 'a1', 1, { input_tokens: 100, output_tokens: 200, cache_read_input_tokens: 0, cache_creation_input_tokens: 10_000 })
+  expect(w.toasts!.at(-1)).toContain('% more than doing them in this chat. The last five swarms together cost more')
+  expect((w.store!.swarmTally as L.HandTally).paused).toBe(true)
+})
+
+test('swarm: while helpers work the chat is not shortened or cleared, and it is once they are done', async ($, on) => {
+  const w = await boot($, on, { answer: 'OPUS HIGH SWARM', store: { longAt: 100_000 }, ctx: 50_000, many: 0 })
+  await say($, JOB)
+  await step($)
+  await start($)
+  w.ctx = 180_000
+  await endOfTurn($)
+  await w.clock!.advance(3000)
+  expect(w.commands).toEqual([])
+  w.answer = 'OPUS HIGH SOLO NEW'
+  await say($, 'Write a short poem about the sea for my grandmother')
+  await w.clock!.advance(3000)
+  expect(w.commands).toEqual([])
+  expect(w.submitted.at(-1)).toContain('grandmother')
+  await finish($, 'a1')
+  await endOfTurn($)
+  await w.clock!.advance(3000)
+  expect(w.commands).toEqual(['compact'])
+})
+
+test('swarm: a job held back while the chat is shortened still gets its note, with a compaction and with Compact + Clear', async ($, on) => {
+  const w = await boot($, on, { answer: 'OPUS HIGH SWARM NEW', ctx: 120_000, history: ['Build the login page'], store: { longAt: 0, freshAt: 60_000 } })
+  await say($, JOB)
+  await w.clock!.advance(3000)
+  expect(w.commands).toEqual(['compact'])
+  expect(w.submitted.length).toBe(1)
+  expect(w.submitted[0]).toContain(JOB)
+  expect(w.submitted[0]!.split(L.SWARM_MARK).length).toBe(2)
+  await $.turn.complete({ turnId: 't1', reason: 'answer', answer: 'done', durationMs: 1, isAborted: false } as never)
+  w.ctx = 120_000
+  w.store!.shortenHow = 1
+  await say($, 'Translate every page in the docs folder to Malay')
+  await w.clock!.advance(3000)
+  expect(w.commands).toEqual(['compact', 'clear'])
+  expect(w.submitted.at(-1)).toContain('to Malay')
+  expect(w.submitted.at(-1)!.split(L.SWARM_MARK).length).toBe(2)
+  expect((await step($, 'max')).effort).toBe('high')
+})
+
+test('swarm: with "Ask before shortening" on, the held job gets its note after either answer', async ($, on) => {
+  const w = await boot($, on, { answer: 'OPUS HIGH SWARM NEW', ctx: 120_000, history: ['Build the login page'], store: { longAt: 0, freshAt: 60_000, ask: 'on' } })
+  for (const label of [/Keep going/, /Shorten/]) {
+    w.submitted = []
+    await say($, label.source === 'Shorten' ? 'Translate every page in the docs folder to Malay' : JOB)
+    expect(w.submitted).toEqual([])
+    const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+    const b = ((await ui.findAll({ type: 'Button' } as never)) as { key?: string; props: { label?: string } }[]).find(x => label.test(x.props.label ?? ''))!
+    await ui.press({ key: b.key } as never)
+    await w.clock!.advance(3000)
+    await ui.unmount()
+    expect(w.submitted.length).toBe(1)
+    expect(w.submitted[0]!.split(L.SWARM_MARK).length).toBe(2)
+    w.ctx = 200_000 // 50k past "Keep going": offered again
+  }
+})
+
+test('hand-off: switching it off and on again in Settings lifts the pause', async ($, on) => {
+  const w = await boot($, on, { answer: 'OPUS HIGH WORKER', ctx: 140_000, store: { hand: 'on', handTally: { n: 5, saved: -1, last: [-0.2, -0.2, -0.2, -0.2, -0.2], paused: true } } })
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  await ui.press({ key: await keyOf(ui, 'prefs') } as never)
+  await openTab(ui, 'save')
+  await flip(ui, 'p-hand')
+  await flip(ui, 'p-hand')
+  await ui.unmount()
+  expect(w.store!.handTally).toBeUndefined()
+  await say($, 'Rename every component file in src to kebab-case and fix all the imports')
+  expect(w.submitted.at(-1)).toContain(L.HAND_MARK)
+})
+
+test('/swarm: Opus leads, the job goes out once with the note; no job asks for one', async ($, on) => {
+  const w = await boot($, on, { answer: 'SONNET LOW SOLO', store: { swarm: 'off' } })
+  expect(((await $.command.run({ command: 'swarm', args: ' ' } as never)) as { text?: string }).text).toContain('Give the swarm a job')
+  const r = await $.command.run({ command: 'swarm', args: 'sort the downloads folder by file type' } as never)
+  expect((r as { text?: string }).text).toBe('Swarm started on: sort the downloads folder by file type')
+  await w.clock!.advance(400)
+  expect(w.submitted.length).toBe(1)
+  expect(w.submitted[0]!.split(L.SWARM_MARK).length).toBe(2)
+  expect(await step($, 'max')).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
+  expect(w.registered).toContain('swarm')
+})
+
+test('/swarm keeps a model the person locked', async ($, on) => {
+  const w = await boot($, on, { answer: 'OPUS HIGH SOLO', store: {} })
+  await say($, '?fable')
+  await $.command.run({ command: 'swarm', args: 'sort the downloads folder by file type' } as never)
+  await w.clock!.advance(400)
+  expect(w.submitted.at(-1)).toContain(L.SWARM_MARK)
+  expect((await step($, 'max')).model).toBe('fable')
+})
+
 test('/delegate hands the job to the chat with the helper note, once', async ($, on) => {
   const w = await boot($, on, { answer: 'OPUS HIGH WORKER', ctx: 140_000, store: { hand: 'on' } })
   const r = await $.command.run({ command: 'delegate', args: 'sort the downloads folder by file type' } as never)
@@ -1143,7 +1565,7 @@ test('/route: a wrong word shows the mode; opus and sonnet pin the model with no
   expect(w.classified).toBe(0)
   await cmd($, 'route', 'sonnet')
   await say($, 'Write tests for every endpoint in the users module please')
-  expect((await step($, 'max')).model).toBe('claude-sonnet-5-5')
+  expect((await step($, 'max')).model).toBe('sonnet')
   expect(w.classified).toBe(0)
   expect(w.store!.mode).toBe('sonnet') // kept for every chat
   await cmd($, 'route', 'auto')
@@ -1183,6 +1605,7 @@ test('Clean: a failed scan shows why, and names node only when node is missing',
   const w = await boot($, on, { store: {}, cleanFail: 'Cannot create a string longer than 0x1fffffe8 characters' })
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
   await ui.press({ key: await keyOf(ui, 'prefs') } as never)
+  await openTab(ui, 'tools')
   await ui.press({ key: await keyOf(ui, 'clean-b') } as never)
   const msg = (await ui.find({ type: 'Text', text: /The scan did not run/ } as never))?.text ?? ''
   expect(msg).toContain('The scan did not run: Cannot create a string')
@@ -1205,7 +1628,7 @@ test('lock size: set to Long, 60k of chat on Opus still moves down for a lighter
   w.ctx = 105_000 // 60k of chat above the usual 45k start
   w.answer = 'SONNET MEDIUM NEW'
   await say($, 'Now rename the README headings to sentence case')
-  expect((await step($, 'max')).model).toBe('claude-sonnet-5-5')
+  expect((await step($, 'max')).model).toBe('sonnet')
 })
 
 test('lock size: Short (the default), the same 60k of Opus chat stays on Opus', async ($, on) => {
@@ -1297,8 +1720,10 @@ for (let chat = 0; chat < 200; chat++) {
       const text = pick(texts)
       await say($, text, pick(['composer', 'composer', 'composer', 'unknown', 'notification']))
       await w.clock!.advance(pick([0, 50, 500, 4000]))
-      const seen = await step($, pick(['low', 'medium', 'high', 'xhigh', 'max']), pick(['claude-opus-5-5', 'claude-sonnet-5-5']))
-      expect([L.MODELS.opus, L.MODELS.sonnet]).toContain(seen.model)
+      const session = pick(['claude-opus-5-5', 'claude-sonnet-5-5'])
+      const seen = await step($, pick(['low', 'medium', 'high', 'xhigh', 'max']), session)
+      expect(['opus', 'sonnet']).toContain(L.familyOf(seen.model))
+      if (L.familyOf(seen.model) === L.familyOf(session)) expect(seen.model).toBe(session) // never another version of the model the chat is on
       expect(L.EFFORTS as readonly unknown[]).toContain(seen.effort)
       const cap = L.EFFORTS.indexOf(store.maxEffort as never)
       if (cap >= 0) expect(L.EFFORTS.indexOf(seen.effort as never) <= cap).toBe(true)
@@ -1400,5 +1825,521 @@ test('Update that leaves the old version in place (a pin it cannot change) is no
   await ui.press({ key: await keyOf(ui, 'do-update') } as never)
   expect(w.graphRuns.some(r => r.startsWith('claude plugin update autopilot@autopilot'))).toBe(true)
   expect(await ui.find({ type: 'Button', key: await keyOf(ui, 'do-update') } as never)).toBeDefined()
+  await ui.unmount()
+})
+
+// ---------- The model lock (?fable), and Off.
+const endOfTurn = ($: Engine) => $.turn.complete({ turnId: 't1', reason: 'answer', answer: 'done', durationMs: 1, isAborted: false } as never)
+const ui2text = async (ui: { findAll: (q: never) => Promise<unknown[]> }) => ((await ui.findAll({ type: 'Text' } as never)) as { text?: string }[]).map(x => x.text ?? '')
+const DROP = (s: string) => ({ drop: expect.stringContaining(s) })
+
+test('?fable alone locks Fable in this chat and sends nothing; the check still picks the effort of every message', async ($, on) => {
+  const w = await boot($, on, { store: {}, answer: 'SONNET LOW SOLO' })
+  expect(await say($, '?Fable')).toMatchObject(DROP('is locked in this chat only'))
+  expect([w.submitted.length, w.classified]).toEqual([0, 0])
+  await say($, 'what does git stash do')
+  expect(await step($)).toEqual({ model: 'fable', effort: 'low' })
+  w.answer = 'OPUS XHIGH SOLO'
+  await say($, 'Design the sign-in for the whole platform')
+  expect(await step($)).toEqual({ model: 'fable', effort: 'xhigh' })
+  expect((await step($, 'medium', 'claude-fable-5-2')).model).toBe('claude-fable-5-2') // the version the person is on
+  // Kept with this conversation, and nowhere the other chats could see it.
+  expect(w.kept!.at(-1)).toEqual({ value: { pin: 'fable' }, lasts: 'transcript' })
+  expect(JSON.stringify(w.store)).not.toContain('fable')
+})
+
+test('?fable with a message locks and sends only the message; ?on goes back to Autopilot, alone or with a message', async ($, on) => {
+  const w = await boot($, on, { answer: 'OPUS HIGH SOLO' })
+  await say($, '?fable plan my launch')
+  expect(w.submitted).toEqual(['plan my launch'])
+  expect(await step($)).toEqual({ model: 'fable', effort: 'high' })
+  expect(await say($, '?on')).toMatchObject(DROP('Autopilot picks the model again'))
+  await say($, 'Now plan the second launch as well')
+  expect((await step($)).model).toBe('claude-opus-5-5')
+  await say($, '?haiku')
+  w.answer = 'OPUS MEDIUM SOLO'
+  await say($, '?on write the launch email')
+  expect(w.submitted.at(-1)).toBe('write the launch email')
+  expect(await step($)).toEqual({ model: 'claude-opus-5-5', effort: 'medium' })
+})
+
+test('look-alikes are ordinary messages, ?on with nothing locked says so, and ?model explains', async ($, on) => {
+  const w = await boot($, on, { answer: 'SONNET LOW SOLO' })
+  for (const s of ['?what is this', '?on the way home I had an idea', '?opuses']) await say($, s)
+  expect(w.submitted).toEqual(['?what is this', '?on the way home I had an idea', '?opuses'])
+  expect(await say($, '?on')).toMatchObject(DROP('No model is locked'))
+  expect(await say($, '?model')).toMatchObject(DROP('?fable, ?opus, ?sonnet or ?haiku'))
+  expect(w.kept?.some(k => (k.value as { pin?: string }).pin)).toBeFalsy()
+  await say($, '?fable', 'plugin') // not typed by the person
+  expect(w.submitted.at(-1)).toBe('?fable')
+})
+
+test('typed in the middle of a reply, the lock starts with the next message', async ($, on) => {
+  await boot($, on, { answer: 'OPUS HIGH SOLO' })
+  await say($, 'Plan the move of the billing service to the new queue')
+  await $.turn.start({ text: 'x', turnId: 't1' } as never)
+  expect((await step($)).model).toBe('claude-opus-5-5')
+  expect(await $.prompt.submit({ text: '?fable', origin: { kind: 'composer' }, wait: false, turnId: 't1' } as never)).toMatchObject(DROP('starts with your next message'))
+  expect((await step($, 'medium', 'claude-opus-5-5', 1)).model).toBe('claude-opus-5-5') // the same reply
+  await endOfTurn($)
+  await say($, 'Now the second half of the plan')
+  expect((await step($)).model).toBe('fable')
+})
+
+test('a stuck turn on a locked model raises the effort and never the model, now or on the next message', async ($, on) => {
+  const w = await boot($, on, { answer: 'SONNET MEDIUM SOLO', tool: { result: 'fail', text: 'Error', isError: true } })
+  await say($, '?sonnet Make the failing date parser tests pass please')
+  await $.turn.start({ text: 'x', turnId: 't1' } as never)
+  expect(await step($)).toEqual({ model: 'sonnet', effort: 'medium' })
+  for (let i = 0; i < 2; i++) await $.tool.call({ tool: 'Bash', command: 'npm test' } as never)
+  expect(await step($, 'medium', 'claude-opus-5-5', 1)).toEqual({ model: 'sonnet', effort: 'high' })
+  for (let i = 0; i < 4; i++) await $.tool.call({ tool: 'Bash', command: 'npm run build' } as never)
+  expect((await step($, 'medium', 'claude-opus-5-5', 2)).model).toBe('sonnet')
+  await endOfTurn($)
+  w.answer = 'OPUS HIGH SOLO SAME'
+  await say($, 'try again')
+  expect(await step($)).toEqual({ model: 'sonnet', effort: 'high' })
+  expect(w.commands).toEqual([])
+})
+
+test('a long chat: the lock says what the first message costs, a long locked chat is still shortened, and ?on does not leave it on Fable', async ($, on) => {
+  const w = await boot($, on, { answer: 'OPUS HIGH SOLO SAME', ctx: 125_000, history: ['Redesign the pricing page'] })
+  await say($, 'Redesign the pricing page')
+  await step($)
+  expect(await say($, '?fable')).toMatchObject(DROP('about 125k tokens'))
+  await say($, 'Carry on with the footer of that page')
+  expect((await step($)).model).toBe('fable')
+  expect(w.commands).toEqual([])
+  w.ctx = 260_000
+  await $.turn.start({ text: 'x', turnId: 't1' } as never)
+  await endOfTurn($)
+  await w.clock!.advance(1500)
+  expect(w.commands).toEqual(['compact'])
+  await say($, 'and the header')
+  expect((await step($)).model).toBe('fable')
+  w.ctx = 125_000
+  await say($, '?on')
+  await say($, 'and the menu of that page')
+  expect((await step($)).model).toBe('claude-opus-5-5')
+})
+
+test("?on after ?opus in a long chat: Autopilot's own rule holds, so it does not move down and re-save the chat", async ($, on) => {
+  const w = await boot($, on, { answer: 'SONNET LOW SOLO SAME', ctx: 125_000, history: ['Redesign the pricing page'] })
+  await say($, '?opus make the heading a bit bigger')
+  expect((await step($)).model).toBe('claude-opus-5-5')
+  await say($, '?on')
+  await say($, 'make the heading a bit smaller')
+  expect((await step($)).model).toBe('claude-opus-5-5')
+  expect(w.commands).toEqual([])
+})
+
+test("Autopilot's own Compact + Clear keeps the lock", async ($, on) => {
+  const w = await boot($, on, { answer: 'SONNET MEDIUM NEW', ctx: 160_000, history: ['Build the login page'], store: { shortenHow: 1, longAt: 150_000 } })
+  await say($, '?fable')
+  await say($, 'Write a short poem about the sea for my grandmother')
+  for (let i = 0; i < 60 && !w.submitted.length; i++) await w.clock!.advance(50)
+  expect(w.commands).toEqual(['clear'])
+  expect(w.kept!.at(-1)).toEqual({ value: { pin: 'fable' }, lasts: 'transcript' }) // written again for the fresh chat
+  expect((await step($)).model).toBe('fable')
+})
+
+test('/lock does the same as the ? words', async ($, on) => {
+  await boot($, on, { answer: 'OPUS HIGH SOLO' })
+  const lock = async (args: string) => ((await $.command.run({ command: 'lock', args } as never)) as { text: string }).text
+  expect(await lock('')).toContain('?fable, ?opus, ?sonnet or ?haiku')
+  expect(await lock('Fable')).toContain('locked in this chat only')
+  await say($, 'Plan the move of the billing service to the new queue')
+  expect((await step($)).model).toBe('fable')
+  expect(await lock('off')).toContain('Autopilot picks the model again')
+  expect(await lock('gpt')).toContain('?fable, ?opus, ?sonnet or ?haiku')
+})
+
+test('the bar: the lock line, the version that answered, and the lock with its way back', async ($, on) => {
+  const w = await boot($, on, { answer: 'SONNET LOW SOLO', answers: { sonnet: 'claude-sonnet-5-6', fable: 'claude-fable-5-2' } })
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  const hint = async (on: { find: (q: never) => Promise<unknown> } = ui) => ((await on.find({ type: 'Text', text: /in this chat/ } as never)) as { text?: string } | undefined)?.text
+  const alts = async () => ((await ui.findAll({ type: 'Svg' } as never)) as { props: { alt?: string } }[]).map(x => x.props.alt).join('|')
+  expect(await hint()).toBe('Lock a model in this chat: ?fable ?opus ?sonnet ?haiku')
+  await say($, 'what does git stash do')
+  await step($)
+  expect(await alts()).toContain('Sonnet 5.6 Low')
+  expect(w.store!.ids).toEqual({ sonnet: 'claude-sonnet-5-6' })
+  await say($, '?fable')
+  expect(await hint()).toContain('🔒 Fable Low, locked in this chat. Type ?on for Autopilot')
+  await say($, 'what does git add do')
+  await step($)
+  expect(await hint()).toBe('🔒 Fable 5.2 Low, locked in this chat. Type ?on for Autopilot')
+  expect(await alts()).toContain('🔒 Fable 5.2 Low')
+  await ui.unmount()
+  const term = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', ...BAND })
+  expect((await ui2text(term)).some(x => x.includes('Type /lock off for Autopilot'))).toBe(true)
+  await term.unmount()
+})
+
+test('Off is off: a message, a step, a command, a helper, a compaction and a turn pass through unchanged, with nothing done beside them', async ($, on) => {
+  const noisy = ['npm install', ...Array(400).fill('fetching packages...'), 'done'].join('\n')
+  const w = await boot($, on, { firstRun: true, menu: 'claude-opus-5-5', newest: { opus: 'claude-opus-5-6' }, store: { off: true, trim: 'on', hand: 'on' }, hasGraph: false, answer: 'SONNET LOW NEW', ctx: 300_000, five: 97, remote: '9.9.9', history: ['Build the login page'], tool: { result: { stdout: noisy, stderr: '' } as never, text: noisy, isError: false } })
+  await w.clock!.advance(120_000)
+  for (const text of ['?fable', 'Refactor the payment queue locking and add tests for it', '+opus fix this']) {
+    expect(await say($, text)).toMatchObject({ text })
+    await $.turn.start({ text, turnId: 't1' } as never)
+    expect(await step($, 'max', 'claude-sonnet-5-5')).toEqual({ model: 'claude-sonnet-5-5', effort: 'max' })
+    for (let i = 0; i < 3; i++) expect(((await $.tool.call({ tool: 'Bash', command: 'npm install' } as never)) as { result: { stdout: string } }).result.stdout).toBe(noisy)
+    await $.tool.call({ tool: 'Edit', file_path: 'C:/demo/a.ts', old_string: 'a', new_string: 'b' } as never)
+    expect(((await $.agent.spawn({ description: 'd', prompt: 'x', subagentType: 'Explore' } as never)) as { model: string }).model).toBe('x')
+    await endOfTurn($)
+    await w.clock!.advance(60_000)
+  }
+  await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'x', toolUses: [] }] } as never)
+  expect(w.focusOf).toEqual([undefined])
+  expect((await compose($, on)).map(x => x.id)).toEqual(['intro'])
+  expect(await $.tool.describe({ tool: 'ScheduleWakeup', description: 'd', provider: { plugin: 'engine', tier: 'core' } } as never)).toEqual({ description: 'd' })
+  expect(await $.agent.offer({ agent: 'autopilot:worker', description: 'd' } as never)).toEqual({ isOffered: false })
+  // No requests, processes, files, model checks, agents, commands or notices.
+  expect([w.asked, w.appCalls]).toEqual([undefined, undefined])
+  expect({ fetches: w.fetches, runs: w.runs ?? [], writes: w.writes, classified: w.classified, agents: w.agents, registered: w.registered ?? [], toasts: w.toasts ?? [], commands: w.commands })
+    .toEqual({ fetches: 0, runs: [], writes: [], classified: 0, agents: [], registered: [], toasts: [], commands: ['compact'] })
+  expect(w.store).toMatchObject({ off: true, trim: 'on', hand: 'on' })
+  expect(Object.keys(w.store!).sort()).toEqual(['hand', 'longAt', 'off', 'trim'])
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  expect([await switchAlt(ui), await cardCount(ui)]).toEqual(['Off', 0])
+  expect(((await ui.findAll({ type: 'Button' } as never)) as unknown[]).length).toBe(0) // only the switch
+  await flip(ui, 'power') // off in all chats: the only control left must really switch it on
+  await w.clock!.advance(50)
+  await ui.press({ key: await keyOf(ui, 'tour-skip') } as never) // on for the first time: the tour opens now
+  expect([await switchAlt(ui), w.store!.off]).toEqual(['On', false])
+  expect(w.registered).toContain('lock')
+  expect(w.agents).toContain('worker')
+  expect(w.fetches).toBeGreaterThan(0)
+  await say($, 'what does git stash do')
+  expect((await step($)).effort).toBe('low')
+  await ui.unmount()
+})
+
+test('switched off in the middle of a chat: the clock stops, a held message goes back in the box, and it stays off after a /clear', async ($, on) => {
+  const w = await boot($, on, { answer: 'OPUS HIGH NEW', ctx: 200_000, history: ['Build the login page'], store: { ask: 'on', longAt: 150_000 } })
+  await say($, 'Write a short poem about the sea for my grandmother')
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  await flip(ui, 'power')
+  expect(w.filled).toEqual(['Write a short poem about the sea for my grandmother'])
+  expect(w.kept!.at(-1)).toEqual({ value: { off: true }, lasts: 'transcript' })
+  expect(await $.agent.offer({ agent: 'autopilot:worker', description: 'd' } as never)).toEqual({ isOffered: false })
+  const before = [w.fetches, w.writes.length, (w.runs ?? []).length]
+  await w.clock!.advance(300_000)
+  expect([w.fetches, w.writes.length, (w.runs ?? []).length]).toEqual(before)
+  await $.session.end({ reason: 'clear' } as never)
+  await w.clock!.advance(500)
+  await say($, 'hello')
+  expect(await step($, 'max', 'claude-sonnet-5-5')).toEqual({ model: 'claude-sonnet-5-5', effort: 'max' })
+  expect(((await $.command.run({ command: 'team', args: 'x' } as never)) as { text: string }).text).toContain('Autopilot is off')
+  await ui.unmount()
+})
+
+test('off for all chats, switched on again from another chat: noticed at the next message', async ($, on) => {
+  const w = await boot($, on, { store: { off: true }, answer: 'OPUS HIGH SOLO' })
+  await say($, 'Plan the move of the billing service')
+  expect((await step($, 'medium', 'claude-sonnet-5-5')).model).toBe('claude-sonnet-5-5')
+  w.store!.off = false
+  await say($, 'Plan the move of the billing service to the new queue')
+  expect(await step($, 'medium', 'claude-sonnet-5-5')).toEqual({ model: 'opus', effort: 'high' })
+  w.store!.off = true // and off again from there: within one tick of the clock
+  await w.clock!.advance(6000)
+  expect((await step($, 'medium', 'claude-sonnet-5-5')).model).toBe('claude-sonnet-5-5')
+})
+
+test('rarely used tools wait behind tool search while Autopilot and its setting are on; other tools stay in front', async ($, on) => {
+  const w = await boot($, on)
+  const placed = async (tool: string, more = {}) => ((await $.tool.describe({ tool, description: 'd', provider: { plugin: 'engine', tier: 'core' }, ...more } as never)) as { isDeferred?: boolean }).isDeferred
+  expect(await placed('mcp__claude-artifacts__publish_files')).toBe(true)
+  for (const t of ['Bash', 'Read', 'Edit', 'ToolSearch', 'mcp__Claude_Browser__navigate']) expect(await placed(t)).toBeUndefined()
+  w.store!.later = 'off'
+  expect(await placed('mcp__visualize__show_widget')).toBeUndefined()
+})
+
+test("a compaction Claude Code starts by itself keeps what the work needs; the person's own /compact and a helper's are left alone", async ($, on) => {
+  const w = await boot($, on)
+  const run = (more: object) => $.session.compact({ messages: [{ role: 'user', text: 'x', toolUses: [] }], ...more } as never)
+  await run({ trigger: 'auto' })
+  await run({ trigger: 'precompute' })
+  await run({ trigger: 'manual' })
+  await run({ trigger: 'auto', instructions: 'mine' })
+  await run({ trigger: 'auto', agentId: 'a1' })
+  expect(w.focusOf!.map(f => (f?.startsWith('Keep everything needed') ? 'careful' : f))).toEqual(['careful', 'careful', undefined, 'mine', undefined])
+})
+
+test('a finished message is logged with its model, effort, steps, cost and size, and the time with Autopilot on is kept for the comparison', async ($, on) => {
+  const w = await boot($, on, { store: {}, answer: 'OPUS MEDIUM SOLO', answers: { opus: 'claude-opus-5-6' } })
+  const file = (name: string) => JSON.parse(Object.entries(w.files).find(([k]) => k.replace(/\\/g, '/').endsWith(`/autopilot/${name}`))![1])
+  await say($, 'Rewrite the about section so it sounds more professional')
+  await $.turn.start({ text: 'x', turnId: 't1' } as never)
+  await step($, 'medium', 'claude-sonnet-5-5')
+  await step($, 'medium', 'claude-sonnet-5-5', 1)
+  await endOfTurn($)
+  await w.clock!.advance(50)
+  const turn = file('trace.json').find((r: { event: string }) => r.event === 'turn')
+  expect(turn).toMatchObject({ model: 'claude-opus-5-6', effort: 'medium', steps: 2, size: 1000, back: false })
+  expect(turn.usd).toBeGreaterThan(0.002) // two steps and the check
+  expect(Object.keys(file('on.json').chats)).toEqual(['old-session'])
+  expect(((await $.command.run({ command: 'why', args: '' } as never)) as { text: string }).text).toContain('→ Opus 5.6 Medium')
+  await w.clock!.advance(3_700_000)
+  await $.turn.start({ text: 'x', turnId: 't1' } as never)
+  await step($, 'medium', 'claude-sonnet-5-5')
+  await endOfTurn($)
+  await w.clock!.advance(50)
+  expect(file('trace.json').filter((r: { event: string }) => r.event === 'turn').at(-1)).toMatchObject({ steps: 1, back: true })
+})
+
+test('a reopened chat still has its lock', async ($, on) => {
+  await boot($, on, { saved: { pin: 'fable' }, answer: 'OPUS HIGH SOLO' })
+  await say($, 'Plan the move of the billing service to the new queue')
+  expect(await step($)).toEqual({ model: 'fable', effort: 'high' })
+})
+
+test('a reopened chat that was switched off starts nothing', async ($, on) => {
+  const w = await boot($, on, { saved: { off: true }, answer: 'OPUS HIGH SOLO' })
+  await say($, 'Plan the move of the billing service to the new queue')
+  expect(await step($, 'max', 'claude-sonnet-5-5')).toEqual({ model: 'claude-sonnet-5-5', effort: 'max' })
+  expect([w.fetches, w.classified, w.registered ?? []]).toEqual([0, 0, []])
+})
+
+// ---------- Always the newest version, also when the app's menu is still on an older one.
+const age = (w: World) => { for (const [k, v] of Object.entries(w.store!)) if (k.startsWith('newest:')) { const { opus } = v as { opus: { id: string; at: number } }; w.store![k] = { opus: { ...opus, at: opus.at - 7 * 3_600_000 } } } } // the lookup is now seven hours old
+const NEW = { menu: 'claude-opus-5-6', newest: { opus: 'claude-opus-5-7' }, answers: { opus: 'claude-opus-5-7' }, answer: 'OPUS HIGH SOLO' }
+
+test('a new release is used in a new chat although the menu is still on the old version; it is asked for once in six hours', async ($, on) => {
+  const w = await boot($, on, { ...NEW, store: {}, turns: 1 })
+  await w.clock!.advance(10)
+  await say($, 'Plan the move of the billing service to the new queue')
+  expect(await step($, 'medium', 'claude-opus-5-6')).toEqual({ model: 'opus', effort: 'high' })
+  expect((await step($, 'medium', 'claude-opus-5-6', 1)).model).toBe('opus') // and the rest of the reply
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  expect(((await ui.findAll({ type: 'Svg' } as never)) as { props: { alt?: string } }[]).map(x => x.props.alt).join('|')).toContain('Opus 5.7 High')
+  await ui.unmount()
+  for (let i = 0; i < 3; i++) { await $.turn.start({ text: 'x', turnId: `t${i}` } as never); await endOfTurn($); await w.clock!.advance(700_000) }
+  expect(w.asked).toEqual(['opus'])
+  age(w)
+  await $.turn.start({ text: 'x', turnId: 't9' } as never)
+  await w.clock!.advance(10)
+  expect(w.asked).toEqual(['opus', 'opus'])
+})
+
+test('the menu is ahead of the short name, or nothing is known: the version in the menu is used', async ($, on) => {
+  const w = await boot($, on, { ...NEW, menu: 'claude-opus-5-8', store: {}, turns: 1 })
+  await w.clock!.advance(10)
+  await say($, 'Plan the move of the billing service to the new queue')
+  expect((await step($, 'medium', 'claude-opus-5-8')).model).toBe('claude-opus-5-8')
+  w.newest = {} // the lookup fails from here on
+  age(w)
+  await w.clock!.advance(700_000)
+  await $.turn.start({ text: 'x', turnId: 't1' } as never)
+  await w.clock!.advance(10)
+  expect(w.asked!.length).toBe(2)
+  expect((await step($, 'medium', 'claude-opus-5-8')).model).toBe('claude-opus-5-8')
+})
+
+test('a running chat is not re-read for a new version: it moves once it is shortened, or after an hour away', async ($, on) => {
+  const w = await boot($, on, { ...NEW, newest: {}, store: {}, turns: 1, ctx: 50_000 })
+  const at = async () => (await step($, 'medium', 'claude-opus-5-6')).model
+  await say($, 'Plan the move of the billing service to the new queue')
+  expect(await at()).toBe('claude-opus-5-6')
+  w.newest = NEW.newest // released while the chat is open
+  w.turns = 9
+  await w.clock!.advance(700_000)
+  await $.turn.start({ text: 'x', turnId: 't1' } as never)
+  await w.clock!.advance(10)
+  expect(w.asked!.length).toBe(2)
+  await say($, 'and the second half of that plan')
+  expect(await at()).toBe('claude-opus-5-6')
+  await $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'x', toolUses: [] }] } as never)
+  await say($, 'and the last part of that plan')
+  expect(await at()).toBe('opus')
+  await say($, 'and a summary of that plan')
+  expect(await at()).toBe('opus') // and it stays there
+})
+
+test('after an hour away a running chat moves to the new version', async ($, on) => {
+  const w = await boot($, on, { ...NEW, store: { 'newest:other': { opus: { id: 'claude-opus-5-6', at: 9e15 } }, 'newest:desktop': { opus: { id: 'claude-opus-5-6', at: 9e15 } } }, turns: 9 })
+  await say($, 'Plan the move of the billing service to the new queue')
+  expect((await step($, 'medium', 'claude-opus-5-6')).model).toBe('claude-opus-5-6')
+  await endOfTurn($)
+  for (const k of ['newest:other', 'newest:desktop']) w.store![k] = { opus: { id: 'claude-opus-5-7', at: 9e15 } } // learned by another chat
+  await w.clock!.advance(3_700_000)
+  await $.turn.start({ text: 'x', turnId: 't2' } as never)
+  await w.clock!.advance(10)
+  await say($, 'and the second half of that plan')
+  expect((await step($, 'medium', 'claude-opus-5-6')).model).toBe('opus')
+})
+
+test('a reopened chat goes on with the version it was on', async ($, on) => {
+  const w = await boot($, on, { ...NEW, store: {}, turns: 9, ctx: 150_000 })
+  await w.clock!.advance(10)
+  await say($, 'Plan the move of the billing service to the new queue')
+  expect((await step($, 'medium', 'claude-opus-5-6')).model).toBe('claude-opus-5-6')
+})
+
+test('a reopened chat that had moved to the new version stays on it', async ($, on) => {
+  const w = await boot($, on, { ...NEW, store: {}, turns: 9, ctx: 150_000, saved: { newest: true } })
+  await w.clock!.advance(10)
+  await say($, 'Plan the move of the billing service to the new queue')
+  expect((await step($, 'medium', 'claude-opus-5-6')).model).toBe('opus')
+})
+
+test('?opus locks the newest Opus too, and /route off leaves the version in the menu alone', async ($, on) => {
+  const w = await boot($, on, { ...NEW, store: {}, turns: 1 })
+  await w.clock!.advance(10)
+  await say($, '?opus Plan the move of the billing service to the new queue')
+  expect((await step($, 'medium', 'claude-opus-5-6')).model).toBe('opus')
+  expect(w.kept!.at(-1)).toEqual({ value: { pin: 'opus', newest: true }, lasts: 'transcript' })
+  await say($, '?on')
+  await $.command.run({ command: 'route', args: 'off' } as never)
+  await say($, 'and the second half of that plan')
+  expect((await step($, 'medium', 'claude-opus-5-6')).model).toBe('claude-opus-5-6')
+})
+
+// ---------- The tour and What's new
+const LOG = '# Changelog\n\n## 0.14.1 (2026-01-02)\n- Tabs. Settings has tabs.\n- Fixed: a thing.\n- three\n- four\n- five\n- six\n\n## 0.14.0\n- Older change\n\n## 0.13.0\n- Oldest change\n'
+const has = async (ui: { find: (q: never) => Promise<unknown> }, text: RegExp) => !!(await ui.find({ type: 'Text', text } as never))
+const tap = async (ui: { press: (t: never) => Promise<unknown>; findAll: (q: never) => Promise<unknown[]> }, key: string) => ui.press({ key: await keyOf(ui, key) } as never)
+
+test('tour: a first install gets it once, by itself, without a list of changes', async ($, on) => {
+  const w = await boot($, on, { firstRun: true, store: {}, files: { '*/CHANGELOG.md': LOG } })
+  await w.clock!.advance(10)
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  expect(await has(ui, /Welcome to Autopilot/)).toBe(true)
+  expect(await cardCount(ui)).toBe(1) // the picture stands in the bar's place
+  expect(w.store!.tourSeen).toBeUndefined() // seen only once it is closed
+  await tap(ui, 'tour-skip')
+  expect([w.store!.tourSeen, w.store!.seenVersion]).toEqual([true, '0.14.1'])
+  expect(await cardCount(ui)).toBe(2)
+  expect(await has(ui, /What's new in/)).toBe(false)
+  await ui.unmount()
+})
+
+test('tour, then changes: someone who had Autopilot before this version sees both, one after the other', async ($, on) => {
+  const w = await boot($, on, { firstRun: true, store: { addonsSeen: true }, files: { '*/CHANGELOG.md': LOG } })
+  await w.clock!.advance(10)
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  expect(await has(ui, /Welcome to Autopilot/)).toBe(true)
+  expect(await has(ui, /What's new in/)).toBe(false)
+  await tap(ui, 'tour-skip')
+  expect(await has(ui, /What's new in Autopilot/)).toBe(true)
+  expect(((await ui.findAll({ type: 'Svg' } as never)) as { props: { alt?: string } }[]).some(x => x.props.alt === 'Autopilot 0.14.1 is installed')).toBe(true)
+  expect(await has(ui, /Settings has tabs/)).toBe(true)
+  expect(await has(ui, /Older change/)).toBe(false)
+  await tap(ui, 'news-ok')
+  expect(w.store!.seenVersion).toBe('0.14.1')
+  expect(await cardCount(ui)).toBe(2)
+  await ui.unmount()
+})
+
+test('what is new: after an update it opens once, with every version since the last one', async ($, on) => {
+  const w = await boot($, on, { firstRun: true, store: { addonsSeen: true, tourSeen: true, seenVersion: '0.13.0' }, files: { '*/CHANGELOG.md': LOG } })
+  await w.clock!.advance(10)
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  expect(await has(ui, /Settings has tabs/)).toBe(true)
+  expect([await has(ui, /^five$/), await has(ui, /^six$/), await has(ui, /^Fixed$/)]).toEqual([true, false, false]) // four first, fixes after the rest
+  expect(await has(ui, /Older change/)).toBe(false)
+  expect((await ui.find({ type: 'Button', key: await keyOf(ui, 'news-ok') } as never))?.props).toMatchObject({ label: 'Continue', variant: 'primary' })
+  await tap(ui, 'news-all')
+  expect(await has(ui, /Older change/)).toBe(true)
+  expect(await has(ui, /^Version 0\.14\.0$/)).toBe(true)
+  expect(await has(ui, /Oldest change/)).toBe(true) // the whole history, also what was read before
+  await tap(ui, 'news-ok')
+  await $.session.start({ source: 'startup', cwd: 'C:\\demo', surface: 'terminal', isInteractive: true } as never)
+  await w.clock!.advance(10)
+  expect(await has(ui, /What's new in/)).toBe(false)
+  await ui.unmount()
+})
+
+test('what is new and the tour close here once they were closed in another chat, unless opened by hand', async ($, on) => {
+  const w = await boot($, on, { firstRun: true, store: { addonsSeen: true, seenVersion: '0.14.0' }, files: { '*/CHANGELOG.md': LOG } })
+  await w.clock!.advance(10)
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  Object.assign(w.store!, { tourSeen: true, seenVersion: '0.14.1' })
+  await w.clock!.advance(5000)
+  expect(await cardCount(ui)).toBe(2)
+  await tap(ui, 'tour-open')
+  await w.clock!.advance(5000)
+  expect(await has(ui, /Welcome to Autopilot/)).toBe(true)
+  await ui.unmount()
+})
+
+const glows = async (ui: { findAll: (q: never) => Promise<unknown[]> }) => ((await ui.findAll({ type: 'Svg' } as never)) as { props: { alt?: string } }[]).some(x => x.props.alt === 'Tour finished')
+test('tour: Next goes through it, Done ends on the bar with the (?) glowing once, and only finishing it glows', async ($, on) => {
+  const w = await boot($, on, { store: {} })
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  const finish = async () => { await tap(ui, 'tour-open'); for (let i = 0; i < 8; i++) await tap(ui, 'tour-next') }
+  await tap(ui, 'tour-open')
+  await tap(ui, 'tour-next')
+  expect([await has(ui, /Your turn/), (await ui.findAll({ type: 'Client' } as never)).length]).toEqual([false, 0])
+  await tap(ui, 'tour-next')
+  await tap(ui, 'tour-back')
+  expect(await has(ui, /2 of 8/)).toBe(true)
+  await tap(ui, 'tour-skip')
+  expect([await cardCount(ui), await glows(ui)]).toEqual([2, false]) // skipped: no glow
+  await tap(ui, 'tour-open')
+  for (let i = 0; i < 7; i++) await tap(ui, 'tour-next')
+  expect((await ui.find({ type: 'Button', key: await keyOf(ui, 'tour-next') } as never))?.props.label).toBe('Done')
+  expect(await glows(ui)).toBe(false)
+  await tap(ui, 'tour-next')
+  expect([await glows(ui), w.store!.off]).toEqual([true, undefined])
+  await w.clock!.advance(5100)
+  expect(await glows(ui)).toBe(false)
+  await w.clock!.advance(60_000)
+  expect(await glows(ui)).toBe(false) // stopped for good
+  await finish()
+  expect(await glows(ui)).toBe(true) // finished again: it glows again
+  await tap(ui, 'tour-open')
+  await tap(ui, 'tour-skip')
+  expect(await glows(ui)).toBe(false) // opened again while it glowed, then skipped
+  await ui.unmount()
+})
+
+test('tour: the glow waits until What\'s new is closed and the bar is back', async ($, on) => {
+  const w = await boot($, on, { firstRun: true, store: { addonsSeen: true }, files: { '*/CHANGELOG.md': LOG } })
+  await w.clock!.advance(10)
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  for (let i = 0; i < 8; i++) await tap(ui, 'tour-next')
+  expect(await has(ui, /What's new in/)).toBe(true)
+  await w.clock!.advance(20_000)
+  await tap(ui, 'news-ok')
+  expect(await glows(ui)).toBe(true)
+  await w.clock!.advance(5100)
+  expect(await glows(ui)).toBe(false)
+  await ui.unmount()
+})
+
+for (const surface of ['terminal', 'vscode', 'mobile'] as const) test(`tour and changes on ${surface}: every step can be read and left with its buttons`, async ($, on) => {
+  await boot($, on, { store: {}, files: { '*/CHANGELOG.md': LOG } })
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface, ...BAND })
+  await tap(ui, 'tour-open')
+  for (let i = 1; i <= 8; i++) { expect(await has(ui, new RegExp(`${i} of 8`))).toBe(true); expect(await has(ui, /Your turn/)).toBe(false); await tap(ui, 'tour-next') }
+  expect(await has(ui, /of 8/)).toBe(false)
+  await tap(ui, 'prefs')
+  await openTab(ui, 'tools')
+  await tap(ui, 'news-b')
+  expect(await has(ui, surface === 'terminal' ? /What's new in Autopilot 0\.14\.1/ : /What's new in Autopilot/)).toBe(true)
+  expect(await has(ui, /^three$/)).toBe(true)
+  await tap(ui, 'news-tour')
+  expect(await has(ui, /1 of 8/)).toBe(true)
+  await ui.unmount()
+})
+
+test('switched off, neither the tour nor the changes open, and there is no (?)', async ($, on) => {
+  const w = await boot($, on, { firstRun: true, store: { off: true }, files: { '*/CHANGELOG.md': LOG } })
+  await w.clock!.advance(10)
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  expect([await has(ui, /Welcome to Autopilot/), !!(await ui.find({ type: 'Button', key: 'tour-open' } as never)), w.store!.tourSeen]).toEqual([false, false, undefined])
+  await ui.unmount()
+})
+
+test('a message waiting for "Shorten this chat?" comes before the tour', async ($, on) => {
+  const w = await boot($, on, { firstRun: true, store: { ask: 'on' }, answer: 'NORMAL NEW', ctx: 150_000, history: ['Finish the login page validation messages'] })
+  await w.clock!.advance(10)
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  await say($, 'Now write a CSV export for the reports screen')
+  expect(await ui.find({ type: 'Button', key: await keyOf(ui, 'keep') } as never)).toBeDefined()
+  await tap(ui, 'keep')
+  expect(await has(ui, /Welcome to Autopilot/)).toBe(true)
   await ui.unmount()
 })
