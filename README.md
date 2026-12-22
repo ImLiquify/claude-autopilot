@@ -5,8 +5,8 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue" alt="License: MIT"/></a>
   <img src="https://img.shields.io/badge/Claude%20Code-plugin-d97757" alt="Claude Code plugin"/>
-  <img src="https://img.shields.io/badge/version-0.32.0-informational" alt="Version 0.32.0"/>
-  <img src="https://img.shields.io/badge/tests-1606%20passing-brightgreen" alt="1606 tests passing"/>
+  <img src="https://img.shields.io/badge/version-0.33.6-informational" alt="Version 0.33.6"/>
+  <img src="https://img.shields.io/badge/tests-1622%20passing-brightgreen" alt="1622 tests passing"/>
 </p>
 
 <p align="center">
@@ -59,10 +59,10 @@ Open a new chat. The bar appears above the prompt and routing is on. There is no
 
 ### Already have Autopilot? Update it, don't reinstall
 
-Running the install commands again does **not** update an older copy: Claude Code says it is already installed and leaves the old version. This includes copies installed from an `.md` file. Use one of these instead, then restart Claude:
+Running the install commands again does **not** update an older copy: Claude Code says it is already installed and leaves the old version. This includes copies installed from an `.md` file. Use one of these instead, then restart Claude. Each takes you straight to the newest version, whichever one you have now:
 
 - **In the app:** press **Update** on the *Autopilot … is out* notice above the bar.
-- **Any version, any install method (also a copy an installer pinned to one version):** download [`install/INSTALL-WITH-CLAUDE.md`](install/INSTALL-WITH-CLAUDE.md), drop it into a Claude Code chat and say **"install this"**.
+- **Any version, any install method (also a copy an installer pinned to one version):** download the newest installer and run it. These links always give the newest version: [Windows](https://github.com/ImLiquify/claude-autopilot/releases/latest/download/Install-Autopilot.cmd) (double-click it), [Mac or Linux](https://github.com/ImLiquify/claude-autopilot/releases/latest/download/install-autopilot.sh) (run `bash install-autopilot.sh`), or [a file for Claude](https://github.com/ImLiquify/claude-autopilot/releases/latest/download/INSTALL-WITH-CLAUDE.md) (drop it into a Claude Code chat and say **"install this"**).
 - **From a terminal**, if you installed with the commands above:
 
 ```bash
@@ -77,7 +77,7 @@ Your settings are kept: they live in Claude Code's own plugin storage, which an 
 
 ### Install from a file, or go back to an older version
 
-Every version is on the [Releases page](https://github.com/ImLiquify/claude-autopilot/releases) with its changes and three installers. Each installs that exact version, or switches to it from the one you have:
+Every version is on the [Releases page](https://github.com/ImLiquify/claude-autopilot/releases) with its changes and three installers that carry its number. Each of those installs that exact version, or switches to it from the one you have:
 
 | You use | Download | Then |
 |---|---|---|
@@ -211,7 +211,7 @@ If you switch it off in the middle of a chat, everything stops at once, but the 
 
 ### 6. Settings
 
-The ⚙ under the bar opens **Settings**, in place of the bar's cards until you press **Done**. It has six tabs: **Autopilot**, **Saving tokens**, **Long chats**, **Alerts**, **Tools**, and **Before and now** (the average usage and time per message, worked out from Claude Code's own chat files on your computer). Everything is saved for all your chats at once. **Reset all settings** on the first tab puts every option back.
+The ⚙ under the bar opens **Settings**. In the desktop app **Autopilot Settings** rises out of the bar, with its sections on the left, and **Done** lets it sink back in. In the terminal, VS Code and on the phone it is a card under the bar with the same sections as tabs, until you press **Done**. The sections are **General**, **Saving tokens**, **Swarms**, **Long chats**, **Alerts**, **Tools**, and **Before and now** (the average usage and time per message, worked out from Claude Code's own chat files on your computer). Everything is saved for all your chats at once. **Reset all settings** under General puts every option back.
 
 The **?** beside the ⚙ plays a short tour: eight moving pictures, each with a line on what to press in the bar. Next moves on, and when you finish, the ? glows softly three times. It opens by itself once, on a first install or after the update that added it.
 
@@ -261,7 +261,7 @@ For Turn off, untick anything you want to keep and press the button: plugins are
 
 ### 7. Update notices
 
-When a chat starts, Autopilot compares its version with the one on GitHub. If GitHub has a newer one, a small notice appears above the bar: **Autopilot 0.21.0 is out**, with **What's new**, **Update** and **Later**. What's new lists every change since your version, from [CHANGELOG.md](CHANGELOG.md). Update runs `claude plugin marketplace update autopilot` and `claude plugin update autopilot@autopilot`; restart Claude Code afterwards to use the new version. If you went back to an older version with an installer, Update takes you to the latest again. If that fails, the notice tells you the command to run yourself. Later hides it for that chat. Nothing updates without your click.
+When a chat starts, Autopilot compares its version with the one on GitHub. If GitHub has a newer one, a small notice appears above the bar: **Autopilot 0.21.0 is out**, with **What's new**, **Update** and **Later**. What's new lists every change since your version, from [CHANGELOG.md](CHANGELOG.md). Update runs `claude plugin marketplace update autopilot` and `claude plugin update autopilot@autopilot`; restart Claude Code afterwards to use the new version. If you went back to an older version with an installer, Update takes you to the latest again. A copy that stays on its old version is pointed at GitHub again and updated once more. If that fails too, the notice tells you what to do yourself. Later hides it for that chat. Nothing updates without your click.
 
 ### Extras
 
@@ -354,7 +354,7 @@ It also changes which model and effort your own messages run on. That is the poi
 | `node bin/lifetime.js` | Adds up your lifetime tokens from Claude Code's own files on your computer (`stats-cache.json` and chat logs). Only the total is shown; nothing is sent anywhere | After each reply |
 | `node bin/steps.js` | Works out the before and now table in Settings, from the last 30 days of chat logs. Nothing is sent anywhere | When you open ⚙ Settings |
 | `graphify update .` | Builds a code map in your project, in a `graphify-out/` folder inside it. No model calls | When a chat opens in a project with no map, and after Claude edits files. Only in git projects or folders that already have a map, never in your home folder (turn off in ⚙; skipped if graphify isn't installed) |
-| `claude plugin marketplace update` / `claude plugin update` | Installs an update | Only when you press **Update** |
+| `claude plugin marketplace update` / `claude plugin update` (or `marketplace add`, for a copy stuck on an old version) | Installs an update. Without a `claude` command on your computer, it first asks the system where the Claude it runs in is (`powershell` or `sh`) | Only when you press **Update** |
 | `node bin/clean.js` | Lists your plugins, skills, agents and commands, reads `settings.json`, `~/.claude.json` (MCP servers), CLAUDE.md files and memory indexes for their size, and reads the last 30 days of chat logs for what was used and how big chats got. Nothing is sent anywhere | Only when you press **Clean**, **Turn off** or **Delete**, or type `/clean restore` |
 | `claude plugin uninstall` | Removes a plugin you chose to delete | Only when you press **Delete** |
 | `uv tool install graphifyy` (or `pipx install graphifyy`, or `python -m pip install --user graphifyy`: the first one your computer has) | Installs graphify | Only when you press **Install** for it |

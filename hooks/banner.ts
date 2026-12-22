@@ -263,7 +263,8 @@ const bar = (y: number, m: Meter) => {
 
 // Two cards of one width, not one: the row wraps, so a narrow chat column (a side panel open, the VS Code sidebar) stacks
 // them as an even column instead of cutting one off, and below one card's width both shrink alike.
-const CARD_W = (W - 8) / 2
+// The app keeps room for a picture before it has loaded only if it is told the size: without it the bar comes back empty, then grows.
+export const CARD_W = (W - 8) / 2, CARD_H = H
 const card = (w: number, body: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${H}" viewBox="0 0 ${w} ${H}">${STYLE}
 <rect class="card" x="0.5" y="0.5" width="${w - 1}" height="${H - 1}" rx="14"/>
 ${body}

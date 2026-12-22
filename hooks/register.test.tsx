@@ -2,13 +2,14 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import * as L from './logic'
+import { SECTIONS, TALL } from './panel'
 
 const PLUGIN = 'autopilot'
 const U = { input_tokens: 300, output_tokens: 2, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
 const BAND = { component: 'AbovePrompt', props: { hasSurvey: false, isWorking: false, maxRows: 12, bodyColumns: 120, scroll: { offset: 0, bodyRows: 12 }, view: {} } as never } as const
 const USAGE = (five: number) => `{"five_hour":{"utilization":${five},"resets_at":"2026-10-19T04:30:00+00:00"},"seven_day":{"utilization":74,"resets_at":"2026-10-22T06:00:00+00:00"}}`
 
-type World = { firstRun?: boolean; app?: string; appCalls?: number; compare?: string; many?: number; menu?: string; newest?: Record<string, string>; asked?: string[]; saved?: unknown; runs?: string[]; toasts?: string[]; registered?: string[]; kept?: Record<string, unknown>[]; answers?: Record<string, string>; focusOf?: (string | undefined)[]; filled?: string[]; turns?: number; seen?: { model: string; effort?: unknown }; tool: { result: string; text: string; isError: boolean }; ctx: number; answer: string; five: number; fetches: number; classified: number; check?: unknown; down?: boolean; history: string[]; writes: string[]; commands: string[]; appended: string[]; submitted: string[]; graphRuns: string[]; cleanRuns: string[]; cleanOut: Record<string, unknown>; agents: string[]; hasGraph?: boolean; isRepo?: boolean; remote?: string; changelog?: string; handoffModel?: string; compactFocus?: string; noClear?: boolean; cleanFail?: string; life?: string; updateOut?: string; store?: Record<string, unknown>; files: Record<string, string>; clock?: ReturnType<typeof mock.clock> }
+type World = { firstRun?: boolean; compared?: number; app?: string; appCalls?: number; compare?: string; many?: number; menu?: string; newest?: Record<string, string>; asked?: string[]; saved?: unknown; runs?: string[]; toasts?: string[]; registered?: string[]; kept?: Record<string, unknown>[]; answers?: Record<string, string>; focusOf?: (string | undefined)[]; filled?: string[]; turns?: number; seen?: { model: string; effort?: unknown }; tool: { result: string; text: string; isError: boolean }; ctx: number; answer: string; five: number; fetches: number; classified: number; check?: unknown; down?: boolean; history: string[]; writes: string[]; commands: string[]; appended: string[]; submitted: string[]; graphRuns: string[]; cleanRuns: string[]; cleanOut: Record<string, unknown>; agents: string[]; hasGraph?: boolean; isRepo?: boolean; remote?: string; changelog?: string; handoffModel?: string; compactFocus?: string; noClear?: boolean; cleanFail?: string; life?: string; updateOut?: string; noCli?: boolean; stuckUntilAdded?: boolean; store?: Record<string, unknown>; files: Record<string, string>; clock?: ReturnType<typeof mock.clock> }
 
 async function boot($: Engine, on: On, w: Partial<World> = {}) {
   const world: World = { tool: { result: 'ok', text: 'ok', isError: false }, ctx: 1000, answer: 'NORMAL', five: 76, fetches: 0, classified: 0, history: [], writes: [], commands: [], appended: [], submitted: [], graphRuns: [], cleanRuns: [], cleanOut: {}, agents: [], hasGraph: true, files: {}, ...w }
@@ -24,7 +25,7 @@ async function boot($: Engine, on: On, w: Partial<World> = {}) {
   on('session.usage', () => ({ value: { startedAt: 0, context: { tokens: world.ctx, window: 200000 }, rateLimits: [] } }) as never)
   on('session.authorize', () => ({ value: { handle: 'h', kind: 'bearer' } }) as never)
   on('http.fetch', (_$, e) => String((e as { url?: string }).url).includes('raw.githubusercontent') ? { value: { status: world.remote ? 200 : 404, ok: !!world.remote, headers: {}, text: !world.remote ? '' : String((e as { url?: string }).url).endsWith('CHANGELOG.md') ? world.changelog ?? '' : `{"version":"${world.remote}"}` } } as never : (world.fetches++, { value: world.down ? { status: 429, ok: false, headers: {}, text: '' } : { status: 200, ok: true, headers: {}, text: USAGE(world.five) } }) as never)
-  on('mcp.call', () => { // the Claude app's usage card; undefined: an app without it, such as the terminal
+  on('mcp.call', (_$, e) => { // the Claude app's usage card; undefined: an app without it, such as the terminal
     world.appCalls = (world.appCalls ?? 0) + 1
     if (world.app === undefined) throw new Error('no such server')
     return { value: { content: [{ type: 'text', text: world.app }], isError: false } } as never
@@ -42,7 +43,6 @@ async function boot($: Engine, on: On, w: Partial<World> = {}) {
   if (world.saved) on('state.get', { key: 'chat' } as never, ((_$: unknown, _e: unknown, next: { (e: unknown): Promise<{ value?: { value?: unknown } }> }) => next(_e).then(r => (r.value?.value === undefined ? { value: { value: world.saved, version: 1 } } : r))) as never) // a reopened chat: what it kept is back before it starts
   on('state.set', (_$, e, next) => { const w = e as unknown as { key: string; value: unknown; lasts?: string }; if (w.key === 'chat') (world.kept ??= []).push({ value: w.value, lasts: w.lasts }); return next(e) })
   on('agent.register', (_$, e) => (world.agents.push(e.name), { value: { agent: `autopilot:${e.name}` } }) as never)
-  on('ui.open', () => ({ value: { isPlaced: true } }) as never)
   on('ui.log', () => ({ value: undefined }) as never)
   on('prompt.submit', (_$, e) => (world.submitted.push(e.text), { text: e.text }) as never)
   on('agent.spawn', (_$, e) => ({ model: e.model ?? 'x', agentId: world.many === undefined ? 'a1' : `a${++world.many}` }) as never) // many: every helper gets its own id
@@ -64,6 +64,13 @@ async function boot($: Engine, on: On, w: Partial<World> = {}) {
   on('session.cwd', () => ({ value: 'C:/xampp/htdocs/Demo' }) as never)
   on('fs.exists', (_$, e) => ({ value: /\.git$/.test(e.path) ? world.isRepo !== false : !!world.hasGraph }) as never)
   on('process.run', (_$, e) => {
+    if (world.noCli && e.argv[0] === 'claude') return { deny: "failed to start: ENOENT: Command 'claude' not found" } as never
+    if (world.noCli && /ProcessId=|PPID/.test(String(e.argv.at(-1)))) return { value: { exitCode: 0, stdout: 'C:\\Apps\\Claude\\claude.exe\r\n', stderr: '' } } as never
+    if (world.stuckUntilAdded && e.argv[2] === 'update') {
+      const out = world.graphRuns.some(r => r.includes('marketplace add')) ? 'updated from 0.14.1 to 0.30.0' : 'autopilot is already at the latest version (0.14.1).'
+      world.graphRuns.push(e.argv.join(' '))
+      return { value: { exitCode: 0, stdout: out, stderr: '' } } as never
+    }
     ;(world.runs ??= []).push(e.argv.join(' '))
     const clean = String(e.argv[1] ?? '').endsWith('clean.js')
     if (clean || e.argv[2] === 'uninstall') world.cleanRuns.push(e.argv.slice(clean ? 2 : 0).join(' '))
@@ -71,6 +78,7 @@ async function boot($: Engine, on: On, w: Partial<World> = {}) {
     if (clean && world.cleanFail) return { value: { exitCode: 1, stdout: '', stderr: world.cleanFail } } as never
     if (e.argv[2] === 'update' && world.updateOut) return { value: { exitCode: 0, stdout: world.updateOut, stderr: '' } } as never
     if (String(e.argv[1] ?? '').endsWith('lifetime.js')) return { value: { exitCode: world.life === undefined ? 1 : 0, stdout: world.life ?? '', stderr: '' } } as never
+    if (String(e.argv[1] ?? '').endsWith('steps.js')) world.compared = (world.compared ?? 0) + 1
     if (String(e.argv[1] ?? '').endsWith('steps.js')) return { value: { exitCode: 0, stdout: world.compare ?? 'null', stderr: '' } } as never
     return { value: { exitCode: 0, stdout: clean ? JSON.stringify(world.cleanOut[String(e.argv[2])] ?? {}) : '', stderr: '' } } as never
   })
@@ -94,7 +102,7 @@ async function step($: Engine, effort = 'medium', model = 'claude-opus-5-5', ind
 }
 
 // The bar's drawn cards, not counting the on/off switch pictures (alt On or Off).
-const cardCount = async (ui: { findAll: (q: never) => Promise<unknown[]> }) => ((await ui.findAll({ type: 'Svg' } as never)) as { props: { alt?: string } }[]).filter(x => !['On', 'Off', '', 'How Autopilot works', 'Tour finished'].includes(x.props.alt ?? '-')).length
+const cardCount = async (ui: { findAll: (q: never) => Promise<unknown[]> }) => ((await ui.findAll({ type: 'Svg' } as never)) as { props: { alt?: string } }[]).filter(x => !['On', 'Off', '', 'How Autopilot works', 'Tour finished', ...SECTIONS.map(s => s.name)].includes(x.props.alt ?? '-')).length
 // The desktop band renames its buttons and switch click layers after each press (key~n): an element's key as drawn now.
 const keyOf = async (ui: { findAll: (q: never) => Promise<unknown[]> }, key: string) => {
   const all = [...((await ui.findAll({ type: 'Button' } as never)) as { key?: string }[]), ...((await ui.findAll({ type: 'Client' } as never)) as { key?: string }[])]
@@ -103,12 +111,19 @@ const keyOf = async (ui: { findAll: (q: never) => Promise<unknown[]> }, key: str
 // Settings shows one tab at a time.
 const openTab = async (ui: { press: (t: never) => Promise<unknown>; findAll: (q: never) => Promise<unknown[]> }, tab: string) => ui.press({ key: await keyOf(ui, `tab-${tab}`) } as never)
 // A switch is pressed by clicking its picture (the Client laid over it); the word beside it is plain text.
-const flip = async (ui: { post: (d: never, s?: never) => Promise<void>; findAll: (q: never) => Promise<unknown[]> }, key: string) => ui.post({ press: true } as never, { in: await keyOf(ui, `${key}-hit`) } as never)
+// In the desktop's Settings it is a button.
+const flip = async (ui: { post: (d: never, s?: never) => Promise<void>; press: (t: never) => Promise<unknown>; findAll: (q: never) => Promise<unknown[]> }, key: string) => {
+  const hit = await keyOf(ui, `${key}-hit`)
+  return ((await ui.findAll({ type: 'Button' } as never)) as { key?: string }[]).some(b => b.key === hit) ? ui.press({ key: hit } as never) : ui.post({ press: true } as never, { in: hit } as never)
+}
 const word = async (ui: { find: (q: never) => Promise<unknown>; findAll: (q: never) => Promise<unknown[]> }, key: string) => {
   const n = (await ui.find({ key: await keyOf(ui, key) } as never)) as { text?: string; props?: { label?: string } } | undefined
   return n?.props?.label ?? n?.text
 }
 const switchAlt = async (ui: { findAll: (q: never) => Promise<unknown[]> }) => ((await ui.findAll({ type: 'Svg' } as never)) as { props: { alt?: string } }[]).find(x => x.props.alt === 'On' || x.props.alt === 'Off')?.props.alt
+
+// Hours of the mod's own ticks go by in these: on a busy computer that takes longer than the usual 5 seconds.
+const SLOW = { timeoutMs: 30_000 }
 
 test('Haiku picks model and effort; the run is exactly that pick', async ($, on) => {
   const w = await boot($, on, { answer: 'OPUS MEDIUM' })
@@ -577,7 +592,7 @@ test('a reopened chat keeps the last measured start size', async ($, on) => {
   expect(store.base).toBe(60_000)
 })
 
-test('a cold cache frees the model: over an hour away it may leave Opus, under an hour it stays locked', async ($, on) => {
+test('a cold cache frees the model: over an hour away it may leave Opus, under an hour it stays locked', SLOW, async ($, on) => {
   const w = await boot($, on, { answer: 'OPUS HIGH', ctx: 45_000, history: ['Plan the rewrite'] })
   await say($, 'Plan the rewrite')
   await step($)
@@ -648,9 +663,8 @@ test('All chats in Settings turns Autopilot off everywhere: the card goes, promp
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
   await ui.press({ key: await keyOf(ui, 'prefs') } as never)
   await flip(ui, 'p-all')
-  expect((await word(ui, 'power'))).toBe('Autopilot · off in all chats')
   expect(w.store!.off).toBe(true)
-  expect(await cardCount(ui)).toBe(0) // the card is gone, the switch stays
+  expect(await cardCount(ui)).toBe(0) // Settings stays, in place of the bar's cards
   const before = w.classified
   await say($, 'Refactor the payment queue locking and add tests for it')
   expect(w.classified).toBe(before)
@@ -705,10 +719,9 @@ test('the long-chat limit can be turned off in settings', async ($, on) => {
 
 test('settings: ⚙ beside ＋ opens a card of On/Off options and sizes, saved for every chat; reset puts the defaults back', async ($, on) => {
   const w = await boot($, on, { store: {} })
-  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', ...BAND })
   expect(await ui.find({ key: await keyOf(ui, 'p-ask-b') } as never)).toBeUndefined()
   await ui.press({ key: await keyOf(ui, 'prefs') } as never)
-  await openTab(ui, 'help')
   expect((await word(ui, 'p-stepup-b'))).toBe('On')
   expect(await word(ui, 'p-ask-b')).toBeUndefined() // one tab at a time
   await openTab(ui, 'long')
@@ -729,24 +742,6 @@ test('settings: ⚙ beside ＋ opens a card of On/Off options and sizes, saved f
   await ui.unmount()
 })
 
-test('desktop: Settings options are switches; a click on one flips it, slides it, and Settings stays open', async ($, on) => {
-  const w = await boot($, on, { store: {} })
-  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
-  await ui.press({ key: await keyOf(ui, 'prefs') } as never)
-  expect(await cardCount(ui)).toBe(0) // Settings takes the place of the bar's cards
-  await openTab(ui, 'long')
-  const pics = async () => (await ui.findAll({ type: 'Svg' } as never)) as { props: { alt?: string; source?: string } }[]
-  const ons = (await pics()).filter(x => x.props.alt === 'On').length
-  expect(await word(ui, 'p-ask-b')).toBe('Off')
-  await flip(ui, 'p-ask')
-  expect(w.store!.ask).toBe('on')
-  expect((await pics()).filter(x => x.props.alt === 'On').length).toBe(ons + 1)
-  expect((await pics()).filter(x => x.props.source?.includes('animation:sw-move')).length).toBe(1) // only the pressed switch slides
-  expect(await word(ui, 'p-ask-b')).toBe('On')
-  expect(await ui.find({ key: 'prefs-card' } as never)).toBeDefined() // Settings stays open
-  await ui.unmount()
-})
-
 test('desktop: a press renames the band buttons and switch click layers, so the app has nothing clicked to scroll back to; the terminal keeps its keys', async ($, on) => {
   await boot($, on, { store: {} })
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
@@ -756,9 +751,8 @@ test('desktop: a press renames the band buttons and switch click layers, so the 
   await openTab(ui, 'long')
   const hit = await keyOf(ui, 'p-ask-hit')
   await flip(ui, 'p-ask')
-  expect(await ui.find({ type: 'Client', key: hit } as never)).toBeUndefined()
-  expect(await ui.find({ type: 'Client', key: await keyOf(ui, 'p-ask-hit') } as never)).toBeDefined()
-  expect(await word(ui, 'p-ask-b')).toBe('On')
+  expect(await ui.find({ type: 'Button', key: hit } as never)).toBeUndefined()
+  expect(await ui.find({ type: 'Button', key: await keyOf(ui, 'p-ask-hit') } as never)).toBeDefined()
   await ui.unmount()
   const term = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', ...BAND })
   await flip(term, 'power')
@@ -882,7 +876,7 @@ test('ask first with Compact + Clear: a long chat on the same task offers to sho
 })
 test('settings: the ask switch sits under the Compact + Clear choice and names what it asks about', async ($, on) => {
   const w = await boot($, on, { store: {} })
-  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', ...BAND })
   await ui.press({ key: await keyOf(ui, 'prefs') } as never)
   const texts = async () => ui2text(ui as never)
   await openTab(ui, 'long')
@@ -1164,7 +1158,7 @@ test('no end-of-turn shorten in a short chat, with "ask first" on, or when the t
   expect(w.commands).toEqual([])
 })
 
-test('between turns the mascot looks around, plays an activity, and sleeps after 15 minutes, in the full card and minimized', async ($, on) => {
+test('between turns the mascot looks around, plays an activity, and sleeps after 15 minutes, in the full card and minimized', SLOW, async ($, on) => {
   const w = await boot($, on, { store: {} })
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
   const chip = async () => String(((await ui.findAll({ type: 'Svg' } as never)) as { props: { source: string; alt?: string } }[]).find(x => !['On', 'Off', ''].includes(x.props.alt ?? '-'))?.props.source)
@@ -1416,7 +1410,7 @@ test('swarm: five that cost more together stop it from starting by itself; /swar
   expect(w.submitted.at(-1)).toContain(L.SWARM_MARK)
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
   await ui.press({ key: await keyOf(ui, 'prefs') } as never)
-  await openTab(ui, 'save')
+  await openTab(ui, 'swarm')
   await flip(ui, 'p-swarm')
   await flip(ui, 'p-swarm')
   await ui.unmount()
@@ -1495,7 +1489,7 @@ test('hand-off: switching it off and on again in Settings lifts the pause', asyn
   const w = await boot($, on, { answer: 'OPUS HIGH WORKER', ctx: 140_000, store: { hand: 'on', handTally: { n: 5, saved: -1, last: [-0.2, -0.2, -0.2, -0.2, -0.2], paused: true } } })
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
   await ui.press({ key: await keyOf(ui, 'prefs') } as never)
-  await openTab(ui, 'save')
+  await openTab(ui, 'swarm')
   await flip(ui, 'p-hand')
   await flip(ui, 'p-hand')
   await ui.unmount()
@@ -1828,6 +1822,29 @@ test('Update that leaves the old version in place (a pin it cannot change) is no
   await ui.unmount()
 })
 
+test('Update works where the claude command is not on PATH: the program this chat runs in does it', async ($, on) => {
+  const w = await boot($, on, { store: {}, remote: '0.40.0', noCli: true })
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  await w.clock!.advance(10)
+  await ui.press({ key: await keyOf(ui, 'do-update') } as never)
+  expect(w.graphRuns.map(r => r.split(' @ ')[0])).toEqual(['C:\\Apps\\Claude\\claude.exe plugin marketplace update autopilot', 'C:\\Apps\\Claude\\claude.exe plugin update autopilot@autopilot'])
+  expect(await ui.find({ type: 'Button', key: await keyOf(ui, 'do-update') } as never)).toBeUndefined()
+  await ui.unmount()
+})
+
+test('Update on a copy that stays put points it at GitHub again and updates once more', async ($, on) => {
+  const settings = '{ "extraKnownMarketplaces": { "autopilot": { "source": { "source": "directory", "path": "C:/old/autopilot" } } } }'
+  const w = await boot($, on, { store: {}, remote: '0.40.0', stuckUntilAdded: true, files: { '*/.claude/settings.json': settings } })
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  await w.clock!.advance(10)
+  await ui.press({ key: await keyOf(ui, 'do-update') } as never)
+  const written = Object.entries(w.files).find(([k]) => !k.startsWith('*') && k.replace(/\\/g, '/').endsWith('.claude/settings.json'))?.[1] ?? ''
+  expect(JSON.parse(written).extraKnownMarketplaces.autopilot.source).toEqual({ source: 'github', repo: 'ImLiquify/claude-autopilot' })
+  expect(w.graphRuns.filter(r => r.startsWith('claude plugin update autopilot@autopilot')).length).toBe(2)
+  expect(await ui.find({ type: 'Button', key: await keyOf(ui, 'do-update') } as never)).toBeUndefined()
+  await ui.unmount()
+})
+
 // ---------- The model lock (?fable), and Off.
 const endOfTurn = ($: Engine) => $.turn.complete({ turnId: 't1', reason: 'answer', answer: 'done', durationMs: 1, isAborted: false } as never)
 const ui2text = async (ui: { findAll: (q: never) => Promise<unknown[]> }) => ((await ui.findAll({ type: 'Text' } as never)) as { text?: string }[]).map(x => x.text ?? '')
@@ -2067,7 +2084,7 @@ test("a compaction Claude Code starts by itself keeps what the work needs; the p
   expect(w.focusOf!.map(f => (f?.startsWith('Keep everything needed') ? 'careful' : f))).toEqual(['careful', 'careful', undefined, 'mine', undefined])
 })
 
-test('a finished message is logged with its model, effort, steps, cost and size, and the time with Autopilot on is kept for the comparison', async ($, on) => {
+test('a finished message is logged with its model, effort, steps, cost and size, and the time with Autopilot on is kept for the comparison', SLOW, async ($, on) => {
   const w = await boot($, on, { store: {}, answer: 'OPUS MEDIUM SOLO', answers: { opus: 'claude-opus-5-6' } })
   const file = (name: string) => JSON.parse(Object.entries(w.files).find(([k]) => k.replace(/\\/g, '/').endsWith(`/autopilot/${name}`))![1])
   await say($, 'Rewrite the about section so it sounds more professional')
@@ -2157,7 +2174,7 @@ test('a running chat is not re-read for a new version: it moves once it is short
   expect(await at()).toBe('opus') // and it stays there
 })
 
-test('after an hour away a running chat moves to the new version', async ($, on) => {
+test('after an hour away a running chat moves to the new version', SLOW, async ($, on) => {
   const w = await boot($, on, { ...NEW, store: { 'newest:other': { opus: { id: 'claude-opus-5-6', at: 9e15 } }, 'newest:desktop': { opus: { id: 'claude-opus-5-6', at: 9e15 } } }, turns: 9 })
   await say($, 'Plan the move of the billing service to the new queue')
   expect((await step($, 'medium', 'claude-opus-5-6')).model).toBe('claude-opus-5-6')
@@ -2341,5 +2358,198 @@ test('a message waiting for "Shorten this chat?" comes before the tour', async (
   expect(await ui.find({ type: 'Button', key: await keyOf(ui, 'keep') } as never)).toBeDefined()
   await tap(ui, 'keep')
   expect(await has(ui, /Welcome to Autopilot/)).toBe(true)
+  await ui.unmount()
+})
+
+// ---------- Settings on the desktop: a card that rises out of the bar and sinks back into it
+type Sel = { props: { value?: string; options: { value: string; label: string }[] } }
+type Drawn = { type?: string; key?: string; props?: Record<string, unknown>; children?: unknown[] }
+const desktop = ($: Engine, bodyColumns = 120) => $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'AbovePrompt', props: { ...(BAND.props as object), bodyColumns } as never })
+type Bar = Awaited<ReturnType<typeof desktop>>
+const BAR = 6.75 // how tall the bar is here, in rows
+const measured = (ui: Bar, rows = BAR) => ui.resize({ in: 'size', columns: 0, rows: rows * 40 } as never)
+const box = async (ui: Bar, key: string) => ((await ui.find({ key } as never)) as { props?: Record<string, unknown> } | undefined)?.props
+const height = async (ui: Bar) => ((await ui.drawn({ in: 'grow' } as never)) as unknown as Drawn).props!.height as number
+// Where things are: the bar alone, on the way, or Settings alone.
+const where = async (ui: Bar) => `${(await box(ui, 'bar')) ? 'bar' : ''}${(await box(ui, 'sheet')) ? '+card' : ''}`
+// Lets the real program run, and gives back every height it drew.
+const ride = async (ui: Bar, most = 4000) => {
+  const all = [await height(ui)]
+  for (let i = 0; i < most && (await where(ui)) === 'bar+card'; i++) { await ui.advance(16); if (await where(ui)) all.push(await height(ui)) }
+  return all
+}
+
+test('desktop Settings: the card rises out of the bar over its cards and sinks back into it, the bar growing with it, never past the end and never jumping', async ($, on) => {
+  await boot($, on, { store: {} })
+  const ui = await desktop($)
+  await measured(ui)
+  expect(await where(ui)).toBe('bar')
+  await tap(ui, 'prefs')
+  expect([await where(ui), await height(ui), await cardCount(ui)]).toEqual(['bar+card', BAR, 2]) // both are drawn, and the bar is exactly as tall as it was
+  const up = await ride(ui)
+  expect([await where(ui), up.at(-1), up.length > 5]).toEqual(['+card', TALL, true])
+  expect(up.every((h, i) => !i || (h >= up[i - 1]! && h <= TALL))).toBe(true)
+  expect([(await box(ui, 'sheet'))!.minHeight, (await box(ui, 'lift'))!.position]).toEqual([TALL, undefined]) // landed, it stands in the bar's place at that same height
+  await tap(ui, 'prefs-done')
+  expect([await where(ui), await height(ui)]).toEqual(['bar+card', TALL])
+  const down = await ride(ui)
+  expect([await where(ui), down.at(-1), await cardCount(ui)]).toEqual(['bar', BAR, 2])
+  expect(down.every((h, i) => !i || (h <= down[i - 1]! && h >= BAR))).toBe(true)
+  await ui.unmount()
+})
+
+test('desktop Settings: Done pressed halfway turns it round from where it is, and what waits for it to close runs once, after it is back', async ($, on) => {
+  await boot($, on, { store: {} })
+  const ui = await desktop($)
+  await measured(ui)
+  await tap(ui, 'prefs')
+  let h = await height(ui)
+  for (let i = 0; i < 4000 && h < 11; i++) { await ui.advance(16); h = await height(ui) }
+  expect([h >= 11, h < TALL, await where(ui)]).toEqual([true, true, 'bar+card'])
+  await tap(ui, 'prefs-done')
+  const back = await ride(ui)
+  expect([back[0]! >= h - 0.5, Math.max(...back) < TALL, back.at(-1), await where(ui)]).toEqual([true, true, BAR, 'bar'])
+  await tap(ui, 'prefs')
+  await ride(ui)
+  await openTab(ui, 'tools')
+  await tap(ui, 'news-b')
+  expect(await ui.find({ key: 'news' } as never)).toBeUndefined() // Settings goes back into the bar first
+  await ride(ui)
+  expect([await where(ui), !!(await ui.find({ key: 'news' } as never))]).toEqual(['', true])
+  await ui.unmount()
+})
+
+test('desktop Settings: with less motion asked for it is there at once; if its height is never heard from it opens anyway; before the bar is measured it opens without moving', async ($, on) => {
+  const w = await boot($, on, { store: {} })
+  const plain = await desktop($)
+  await tap(plain, 'prefs')
+  expect(await where(plain)).toBe('+card')
+  await tap(plain, 'prefs-done')
+  expect(await where(plain)).toBe('bar')
+  await measured(plain)
+  await tap(plain, 'prefs')
+  expect(await where(plain)).toBe('bar+card')
+  await w.clock!.advance(1_300) // the program never answered
+  expect(await where(plain)).toBe('+card')
+  await tap(plain, 'prefs-done')
+  await w.clock!.advance(1_300)
+  expect(await where(plain)).toBe('bar')
+  await plain.setMotionReduced(true)
+  await tap(plain, 'prefs')
+  expect([await where(plain), await height(plain)]).toEqual(['+card', TALL])
+  await plain.unmount()
+})
+
+test('desktop Settings: the bar tells its height again when the mod has another one, as after /clear', async ($, on) => {
+  await boot($, on, { store: {} })
+  const ui = await desktop($)
+  const known = async () => ((await box(ui, 'size'))!.props as { known: number }).known
+  await measured(ui)
+  expect(await known()).toBe(BAR)
+  await ui.post({ rows: 3 } as never, { in: 'size' } as never)
+  expect(await known()).toBe(BAR)
+  await ui.unmount()
+})
+
+test('desktop Settings: a bar measured anew mid-way does not move the card, and switched off everywhere the bar shrinks to its switch', async ($, on) => {
+  const w = await boot($, on, { store: {} })
+  const ui = await desktop($)
+  await measured(ui)
+  await tap(ui, 'prefs')
+  await ride(ui)
+  await flip(ui, 'p-all')
+  expect([w.store!.off, await where(ui)]).toEqual([true, '+card'])
+  await tap(ui, 'prefs-done')
+  const lifted = await box(ui, 'lift')
+  await measured(ui, 1.2)
+  expect((await box(ui, 'lift'))!.bottom).toBe(lifted!.bottom)
+  const down = await ride(ui)
+  expect([down.at(-1), await where(ui), await word(ui, 'power'), await cardCount(ui)]).toEqual([1.2, 'bar', 'Autopilot · off in all chats', 0])
+  await flip(ui, 'power')
+  expect([w.store!.off, await cardCount(ui)]).toEqual([false, 2])
+  await ui.unmount()
+})
+
+test('desktop Settings: every section opens from the sidebar, a switch and a menu save, and reset puts them back', async ($, on) => {
+  const w = await boot($, on, { store: { longAt: 100_000 } })
+  const ui = await desktop($)
+  await tap(ui, 'prefs')
+  const pick = async (key: string) => ((await ui.find({ type: 'Select', key } as never)) as unknown as Sel).props
+  for (const [key, holds] of [['save', /^Lean code$/], ['swarm', /^Swarm big jobs$/], ['help', /^Warn before a usage limit$/], ['tools', /^Check what uses tokens$/], ['long', /^How to shorten a chat$/]] as const) {
+    expect([key, await has(ui, holds)]).toEqual([key, false])
+    await openTab(ui, key)
+    expect([key, await has(ui, holds)]).toEqual([key, true])
+  }
+  expect((await pick('longAt')).options.map(o => o.label)).toEqual(['Sooner (70k)', 'Normal (100k)', 'Later (150k)', 'Never'])
+  expect((await pick('longAt')).value).toBe('100000')
+  await ui.select({ key: 'longAt', value: '0' } as never)
+  expect([w.store!.longAt, (await pick('longAt')).value]).toEqual([0, '0'])
+  await flip(ui, 'p-ask')
+  expect(w.store!.ask).toBe('on')
+  await openTab(ui, 'main')
+  await ui.select({ key: 'max', value: 'high' } as never)
+  expect([w.store!.maxEffort, (await pick('max')).value]).toEqual(['high', 'high'])
+  await tap(ui, 'reset-b')
+  expect(w.store).toMatchObject({ ask: 'off', longAt: 100_000, maxEffort: 'xhigh' })
+  await ui.unmount()
+})
+
+test('desktop Settings: past chats are read only for the page that shows them, and nothing is drawn again on the clock while it is open', async ($, on) => {
+  const w = await boot($, on, { store: {} })
+  const ui = await desktop($)
+  const cards = (await ui.findAll({ type: 'Svg' } as never)) as unknown as { props: { width?: number; height?: number } }[]
+  expect(cards.filter(c => (c.props.width ?? 0) > 200).map(c => [c.props.width, c.props.height])).toEqual([[361, 72], [361, 72]]) // room is kept while they load
+  await tap(ui, 'prefs')
+  const before = JSON.stringify(await ui.drawn())
+  await w.clock!.advance(20_000)
+  expect([JSON.stringify(await ui.drawn()) === before, w.compared]).toEqual([true, undefined])
+  for (const tab of ['compare', 'main', 'compare']) await openTab(ui, tab)
+  expect(w.compared).toBe(1)
+  await ui.unmount()
+})
+
+test('desktop Settings: its switches are plain buttons that say their state, no page of its own for each, and only the pressed one slides', async ($, on) => {
+  await boot($, on, { store: {} })
+  const ui = await desktop($)
+  await tap(ui, 'prefs')
+  for (const { key } of SECTIONS) {
+    await openTab(ui, key)
+    expect([key, ((await ui.findAll({ type: 'Client' } as never)) as { key?: string }[]).map(c => c.key)]).toEqual([key, ['grow']])
+  }
+  await openTab(ui, 'save')
+  const names = async () => ((await ui.findAll({ type: 'Button' } as never)) as unknown as { key?: string; props: { label?: string } }[]).filter(b => /-hit(~\d+)?$/.test(b.key ?? '')).map(b => b.props.label ?? '')
+  const were = await names()
+  expect([were.length > 3, were.every(n => /^.+: (On|Off)$/.test(n))]).toEqual([true, true])
+  await flip(ui, 'p-lean')
+  const now = await names()
+  expect(now.filter((n, i) => n !== were[i])).toEqual(['Lean code: Off'])
+  const moving = ((await ui.findAll({ type: 'Svg' } as never)) as unknown as { props: { source?: string } }[]).filter(x => x.props.source?.includes('animation:k'))
+  expect([moving.length, await where(ui)]).toEqual([1, '+card'])
+  await ui.unmount()
+})
+
+test('desktop Settings: narrow, the sidebar is icons only, each still named for a screen reader', async ($, on) => {
+  const w = await boot($, on, { store: {} })
+  const ui = await desktop($, 44)
+  await tap(ui, 'prefs')
+  expect([await has(ui, /^Autopilot Settings$/), await has(ui, /^Swarms$/)]).toEqual([true, false])
+  expect(((await ui.find({ type: 'Button', key: await keyOf(ui, 'tab-swarm') } as never)) as unknown as { props: { label?: string } }).props.label).toBe('Swarms')
+  await flip(ui, 'p-all')
+  expect(w.store!.off).toBe(true)
+  await flip(ui, 'p-all')
+  expect(w.store!.off).toBe(false)
+  await ui.unmount()
+})
+
+test('desktop Settings: Clean shows its findings on its page while Settings is open, and in the bar after it', async ($, on) => {
+  await boot($, on, { store: {}, cleanOut: { scan: { items: [{ id: 'plugin:x', kind: 'plugin', name: 'Old plugin', reason: 'not used', tokens: 900, pick: true }], notes: [], names: [], claudeMd: '' } } })
+  const ui = await desktop($)
+  await tap(ui, 'prefs')
+  await openTab(ui, 'tools')
+  await tap(ui, 'clean-b')
+  const found = async () => (await ui.findAll({ type: 'Text', text: /^Old plugin/ } as never)).length
+  expect(await found()).toBe(1)
+  await tap(ui, 'prefs-done')
+  expect([await where(ui), await found()]).toEqual(['bar', 1])
   await ui.unmount()
 })

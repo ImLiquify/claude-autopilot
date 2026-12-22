@@ -6,7 +6,7 @@ Version to install: `AP_VERSION=latest` (`latest` means the newest; a number lik
 
 ## Steps for Claude
 
-Do these in order, without changing anything else, then tell the user to restart Claude. If a command fails, show its output and stop.
+Do these in order, without changing anything else, then tell the user to restart Claude. If the `claude` command is not found, use the program whose path is in the `CLAUDE_CODE_EXECPATH` environment variable in its place. If a command fails, show its output and stop.
 
 1. Read the version from the line above. If it is `latest`, there is no tag. Otherwise the tag is `v` followed by the version (for example `v0.21.0`).
 2. Open `settings.json` in the user's Claude folder (`$CLAUDE_CONFIG_DIR` if it is set, otherwise `~/.claude`). If `extraKnownMarketplaces` has an `autopilot` entry, replace only that entry's `source` with `{ "source": "github", "repo": "ImLiquify/claude-autopilot", "ref": "<tag>" }`, leaving out `"ref"` when there is no tag. Keep a copy of the file as `settings.json.bak` first. If there is no such entry, skip this step.

@@ -2,6 +2,16 @@
 
 Each version's changes, newest first. Autopilot shows the lines under every version newer than yours when it tells you an update is out ("What's new"). Every version is also a [release](https://github.com/ImLiquify/claude-autopilot/releases) with one-click installers, so you can go back to any of them.
 
+## 0.33.6 (2026-12-22)
+- Update always takes you to the newest version, from any older one. A copy that is stuck on an old version is pointed at the newest one again by itself.
+- Update also works when you only have the Claude app and no claude command on your computer.
+
+## 0.33.5 (2026-12-22)
+- Settings slides out of the bar. In the desktop app the ⚙ makes Autopilot Settings rise out of the Autopilot bar in one smooth movement, and Done lets it sink back in. Press it halfway and it turns round softly.
+- Sections on the left, one page on the right. Every option has a short explanation, its switch or menu lines up on the right, and the sizes show their number of tokens.
+- Swarms have their own section, and Max effort is in Settings too.
+- Opening Settings no longer reads all your past chats. That now waits until you open Before and now.
+
 ## 0.32.0 (2026-12-22)
 - A real update screen. After an update you see it the way a phone shows one: the new version on the left, what changed on the right, and Continue.
 - An icon for every change. You can tell at a glance whether it is about swarms, limits, settings or a fix.

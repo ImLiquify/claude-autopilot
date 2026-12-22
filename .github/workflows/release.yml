@@ -1,5 +1,6 @@
 # When a push to main carries a new version in plugin.json, this makes its GitHub release: tag vX.Y.Z, the version's
-# CHANGELOG.md section as the notes, and three installers pinned to that version (Windows, Mac/Linux, and one for Claude).
+# CHANGELOG.md section as the notes, three installers pinned to that version (Windows, Mac/Linux, and one for Claude), and the same three
+# without a number, which always install the newest version (README links to them under releases/latest/download).
 name: Release
 on:
   push:
@@ -27,10 +28,14 @@ jobs:
             echo "- Mac or Linux: download \`install-autopilot-$v.sh\` and run \`bash install-autopilot-$v.sh\`."
             echo "- Any system: drop \`Install-Autopilot-$v.md\` into a Claude Code chat and say \"install this\"."
             echo
+            echo "The three files without a number always install the newest version, whichever one you have."
+            echo
             echo "Restart Claude afterwards. Running an older version's installer takes you back to that version."
           } >> notes.md
           mkdir dist
           sed "s/AP_VERSION=latest/AP_VERSION=$v/" install/Install-Autopilot.cmd > "dist/Install-Autopilot-$v.cmd"
           sed "s/AP_VERSION=latest/AP_VERSION=$v/" install/install.sh > "dist/install-autopilot-$v.sh"
           sed "s/AP_VERSION=latest/AP_VERSION=$v/" install/INSTALL-WITH-CLAUDE.md > "dist/Install-Autopilot-$v.md"
+          cp install/Install-Autopilot.cmd install/INSTALL-WITH-CLAUDE.md dist/
+          cp install/install.sh dist/install-autopilot.sh
           gh release create "v$v" dist/* --title "Autopilot $v" --notes-file notes.md --target "$GITHUB_SHA" --latest

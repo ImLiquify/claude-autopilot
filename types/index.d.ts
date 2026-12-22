@@ -26,8 +26,10 @@ export type ApView = {
   chatOff?: boolean // switched off in this chat only
   slide?: string // the switch just pressed: its knob slides across once
   pending?: { key: string; on: boolean } // a switch drawn in its new state while the press saves
-  prefsOpen?: boolean // the settings card (⚙ under the bar) is open, in place of the bar's cards
-  tab?: string // the tab of Settings shown last
+  prefsOpen?: boolean // Settings (⚙ under the bar) is open, in place of the bar's cards
+  going?: { from: number } // the desktop: Settings is on its way out of the bar or back into it; from: the bar's height in rows when it set off
+  barRows?: number // the desktop: how tall the bar is, in rows of 20 pixels (hooks/size.tsx)
+  tab?: string // the section of Settings shown last
   guide?: { step: number; auto?: boolean } // the tour is open at this step; auto: it opened by itself
   glow?: number // the tour was finished: the ? glows until this time; 0: it waits for What's new to be closed
   news?: { version: string; lines: string[]; auto?: boolean; all?: boolean } // the What's new card: what changed in the installed version; all: the whole history, not the first few

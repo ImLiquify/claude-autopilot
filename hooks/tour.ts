@@ -133,11 +133,11 @@ ${xs.map((x, i) => `<g class="h${i}">${robot(x - 8, 14, 'work', 4)}${T(x, 83, 'S
 }
 
 const settings = () => {
-  const p = pointer(8, [[0, 570, 104], [10, 570, 104], [24, 645, 31], [44, 645, 31], [58, 548, 94], [82, 548, 94], [94, 570, 104], [100, 570, 104]], [28, 64])
-  const tabs = ['Autopilot', 'Saving tokens', 'Long chats', 'Alerts', 'Tools'], xs = [58, 134, 236, 318, 372]
+  const p = pointer(8, [[0, 600, 104], [10, 600, 104], [24, 645, 31], [44, 645, 31], [58, 490, 63], [82, 490, 63], [94, 600, 104], [100, 600, 104]], [28, 64])
+  const names = ['General', 'Saving tokens', 'Swarms', 'Long chats', 'Alerts']
   const css = p.css + seen('sheet', 8, 30, 97, 10) + motion('sOn', 8, [[0, 'opacity:1'], [64, 'opacity:1'], [65, 'opacity:0'], [97, 'opacity:0'], [98, 'opacity:1'], [100, 'opacity:1']], 'step-end') + motion('sOff', 8, [[0, 'opacity:0'], [64, 'opacity:0'], [65, 'opacity:1'], [97, 'opacity:1'], [98, 'opacity:0'], [100, 'opacity:0']], 'step-end')
   return stage(css, `${T(42, 33, 'Lock a model in this chat: ?fable ?opus ?sonnet ?haiku', { size: 12, cls: 't2', weight: 400 })}${ask(606, 29)}<g transform="translate(645 29)"><circle r="7" fill="none" stroke="${CLAY}" stroke-width="3"/><circle r="9.6" fill="none" stroke="${CLAY}" stroke-width="3" stroke-dasharray="3.4 4.14"/></g>
-<g class="sheet"><rect class="in" x="40" y="54" width="620" height="74" rx="12"/><rect class="soft" x="124" y="60" width="102" height="23" rx="8"/>${tabs.map((t, i) => T(xs[i]!, 76, t, { size: 12.5, weight: i === 1 ? 600 : 500, cls: i === 1 ? 't1' : 't2' })).join('')}${T(58, 109, 'Swarm big jobs', { size: 13.5 })}<g class="sOn">${pill(530, 96, true)}</g><g class="sOff" opacity="0">${pill(530, 96, false)}</g></g>${p.art}`)
+<g class="sheet"><g transform="translate(-66 0)"><rect class="in" x="230" y="8" width="352" height="120" rx="12"/><rect class="soft" x="238" y="57" width="104" height="22" rx="7"/>${names.map((t, i) => T(248, 28 + i * 22, t, { size: 12.5, weight: i === 2 ? 600 : 500, cls: i === 2 ? 't1' : 't2' })).join('')}<rect class="soft" x="350" y="18" width="1.5" height="100"/>${T(364, 33, 'Swarms', { size: 13.5, weight: 600 })}${T(364, 66, 'Swarm big jobs', { size: 13 })}${T(364, 83, 'Opus plans, Sonnet does the parts', { size: 11, cls: 't2', weight: 400 })}<g class="sOn">${pill(536, 53, true)}</g><g class="sOff" opacity="0">${pill(536, 53, false)}</g></g></g>${p.art}`)
 }
 
 export const TOUR: readonly TourStep[] = [
@@ -156,7 +156,7 @@ export const TOUR: readonly TourStep[] = [
   { key: 'swarm', title: 'Big jobs become a swarm', art: swarm,
     text: 'When a job splits into separate parts, Opus plans it, Sonnet helpers do the parts together, and Opus checks the result. It starts by itself, or type /swarm and the job.' },
   { key: 'settings', title: 'Everything else is in Settings', art: settings,
-    text: 'Press the gear under the bar to open Settings, sorted into tabs. Press the ? beside it to play this tour again. That is all: press Done.' },
+    text: 'Press the gear under the bar. Settings slides out of the bar, with its sections on the left. Press the ? beside the gear to play this tour again. That is all: press Done.' },
 ]
 
 // The tour's button on the desktop: a circle with a ? in it. When the tour is finished the ? alone warms to a soft orange and back, three times,
