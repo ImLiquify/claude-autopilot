@@ -338,7 +338,7 @@ It also changes which model and effort your own messages run on. That is the poi
 
 **Changes to your chats:** shortening runs `/compact` on the chat and re-sends your message there. Autopilot runs `/clear` only if you chose *Compact + Clear*, and never starts another chat. With *Plugins only when asked* on, the list of other plugins' skills and agents Claude reads is shortened to their names; the plugins themselves are not changed.
 
-**Changes to your files:** pressing **Update** on a copy that an installer pinned to an older version removes that pin from the `autopilot` entry in `~/.claude/settings.json`, and nothing else in it.
+**Changes to your files:** pressing **Update** on a copy that an installer pinned to an older version, or that is stuck on one, points the `autopilot` entry in `~/.claude/settings.json` at the newest version, and changes nothing else in it.
 
 **Web addresses it contacts** (none while it is off):
 
