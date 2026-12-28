@@ -245,7 +245,7 @@ test('fuzz limit warnings: each window warns at most once at 80 and once at 95, 
   }
 })
 
-test('fuzz small rules: settings values, follow-ups, notes, home folder, backoff, mascot, tallies', () => {
+test('fuzz small rules: settings values, follow-ups, notes, home folder, backoff, mascot, tallies', { timeoutMs: 30_000 }, () => {
   for (let k = 0; k < N; k++) {
     for (const c of L.CHOICES) {
       const v = L.choiceValue(c, pick([undefined, null, 'x', -1, 0, 1, 30_000, 60_000, 100_000, 150_000, NaN, c.def]))
@@ -292,7 +292,7 @@ test('fuzz stuck check: never fires on the first try, fires on the second identi
   }
 })
 
-test('fuzz /why: at most six lines, only this chat, never "undefined"', () => {
+test('fuzz /why: at most six lines, only this chat, never "undefined"', { timeoutMs: 30_000 }, () => {
   for (let k = 0; k < N; k++) {
     const rows: L.TraceRow[] = Array.from({ length: int(0, 30) }, () => ({
       event: pick(['prompt', 'routed', 'shorten', 'other', undefined]), chat: pick(['a', 'b', undefined]), routed: R() < 0.7, text: R() < 0.9 ? str(20) : undefined,

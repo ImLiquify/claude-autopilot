@@ -273,44 +273,98 @@ export const bannerSvg = (chip: Chip, session: Meter, week: Meter, tokens: strin
   const sub = chip.locked ? `${lockIcon(96, 39)}<text class="t2" x="111" y="50" font-size="12" ${FONT}>${esc(clip(chip.sub, 30))}</text>`
     : `<text class="t2" x="96" y="50" font-size="12" ${FONT}>${esc(clip(chip.sub, 32))}</text>`
   return [
-    card(CARD_W, `${robot(12, 24 - TOP * 4, pose, 4)}
+    card(CARD_W, `${robot(12, (H - (CANVAS_H - TOP) * 4) / 2 - TOP * 4, pose, 4)}
 <text class="t1" x="96" y="32" font-size="15" font-weight="600" letter-spacing="-0.15" ${FONT}>${esc(clip(chip.title, 22))}</text>
 ${sub}`),
-    card(CARD_W, `${bar(24, session)}
-${bar(42, week)}
-<text class="t2 num" x="16" y="60" font-size="11.5" ${FONT}>${esc(clip(tokens, 60))}</text>`),
+    card(CARD_W, `${bar(22, session)}
+${bar(40, week)}
+<text class="t2 num" x="16" y="58" font-size="11.5" ${FONT}>${esc(clip(tokens, 60))}</text>`),
   ]
 }
 
-// Minimized: one 24px row (with the app's 10px padding the strip matches the 44px chat box) of separate pieces the row spreads across the strip:
-// the crab with the model, the 5-hour and week meters, lifetime tokens, with thin dividers between.
-const mini = (w: number, body: string, h = 24) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${STYLE}${body}</svg>`
+// Minimized: one row that never wraps. Every piece is a picture of a known size (the app keeps its place while it loads, so the row
+// does not jump), MINI_H tall with its text on one baseline and its bar on the middle, so a row that centres them lines them all up.
+export type Pic = { source: string; width: number; height: number }
+export const MINI_H = 24
+const MINI_BASE = 16
+const mini = (w: number, body: string, h = MINI_H): Pic => {
+  const width = Math.ceil(w * 10) / 10
+  return { source: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${h}" viewBox="0 0 ${width} ${h}">${STYLE}${body}</svg>`, width, height: h }
+}
+// How wide a text is drawn, near enough (Segoe UI semibold, in ems): a picture cannot measure its text, and a guess per letter count leaves uneven gaps.
+const EM: [RegExp, number][] = [[/[ijl. ]/, 0.27], [/[frtIJ-]/, 0.38], [/[mMW…]/, 0.92], [/[w%]/, 0.82], [/[EFLS]/, 0.52], [/[A-Z]/, 0.68]]
+const textW = (s: string, size: number) => [...s].reduce((sum, c) => sum + (EM.find(([re]) => re.test(c))?.[1] ?? 0.57), 0) * size + 1
+const word = (cls: string, x: number, s: string, size = 12) =>
+  `<text class="${cls}" x="${+x.toFixed(1)}" y="${MINI_BASE}" font-size="${size}" font-weight="${cls === 't2' ? 500 : 600}" ${FONT}>${esc(s)}</text>`
 
-// The same canvas as the full card on 3.2px blocks (4 screen pixels at 125% Windows scaling), the model beside it.
-// The other pieces are 24 tall and the row centres them against it.
+// The same canvas as the full card on 3.2px blocks (4 screen pixels at 125% Windows scaling). The crab stands in the lower part of it:
+// MINI_CRAB_H is the crab alone, and the room above it (headphones, ropes, Zs) hangs over the row, into the bar's own padding.
 const MINI_U = 3.2
-export const miniCrab = (title: string, pose: Pose = 'idle', locked = false) => {
-  const t = clip(title, 24), art = CANVAS_W * MINI_U + 4, x = art + (locked ? 16 : 0)
-  return mini(Math.round(x + 12 + t.length * 7.5), `${robot(0, 0, pose, MINI_U)}${locked ? lockIcon(art, +(TOP * MINI_U + 3).toFixed(1)) : ''}
-<text class="t1" x="${x}" y="${+(TOP * MINI_U + 14).toFixed(1)}" font-size="13" font-weight="600" ${FONT}>${esc(t)}</text>`, +(CANVAS_H * MINI_U).toFixed(1))
+export const MINI_CRAB_H = (CANVAS_H - TOP) * MINI_U
+export const miniCrab = (pose: Pose = 'idle'): Pic => mini(CANVAS_W * MINI_U, robot(0, 0, pose, MINI_U), +(CANVAS_H * MINI_U).toFixed(1))
+
+export const miniTitle = (title: string, locked = false): Pic => {
+  const t = clip(title, 24), x = locked ? 16 : 0
+  return mini(x + textW(t, 13), `${locked ? lockIcon(0, 5) : ''}${word('t1', x, t, 13)}`)
 }
 
-export const miniMeter = (m: Meter) => {
-  const p = Math.max(0, Math.min(100, m.pct ?? 0)), bx = m.label.length * 6.5 + 10
-  const fill = m.pct === undefined || p === 0 ? '' : `<rect x="${bx}" y="9" width="${Math.max(6, p * 0.6).toFixed(1)}" height="6" rx="3" fill="${tone(p)}"/>`
-  return mini(bx + 98, `<text class="t2" x="0" y="16" font-size="11" font-weight="600" ${FONT}>${esc(m.label)}</text>
-<rect class="trkf" x="${bx}" y="9" width="60" height="6" rx="3"/>${fill}
-<text class="t1 num" x="${bx + 68}" y="16" font-size="12" font-weight="700" ${FONT}>${m.pct === undefined ? '…' : `${Math.round(p)}%`}</text>`)
+export const miniMeter = (m: Meter, bar = true): Pic => {
+  const p = Math.max(0, Math.min(100, m.pct ?? 0)), pct = m.pct === undefined ? '…' : `${Math.round(p)}%`
+  const bx = textW(m.label, 12) + 7, x = bar ? bx + 68 : bx - 2
+  const track = !bar ? '' : `<rect class="trkf" x="${bx.toFixed(1)}" y="9" width="60" height="6" rx="3"/>${m.pct === undefined || p === 0 ? '' : `<rect x="${bx.toFixed(1)}" y="9" width="${Math.max(6, p * 0.6).toFixed(1)}" height="6" rx="3" fill="${tone(p)}"/>`}`
+  return mini(x + textW(pct, 12), `${word('t2', 0, m.label)}${track}${word('t1 num', x, pct)}`)
 }
 
 // "Lifetime 10.6B tokens": the word muted, the number strong.
-export const miniTokens = (tokens: string) => {
-  const [word, ...rest] = tokens.split(' '), num = clip(rest.join(' '), 18)
-  return mini(Math.round(56 + num.length * 6.8), `<text class="t2" x="0" y="16" font-size="11" font-weight="600" ${FONT}>${esc(word!)}</text>
-<text class="t1 num" x="50" y="16" font-size="11" font-weight="600" ${FONT}>${esc(num)}</text>`)
+export const miniTokens = (tokens: string): Pic => {
+  const [first, ...rest] = tokens.split(' '), num = clip(rest.join(' '), 18), x = textW(first!, 12) + 4
+  return mini(x + textW(num, 12), `${word('t2', 0, first!)}${word('t1 num', x, num)}`)
 }
 
-export const MINI_DIVIDER = `<svg xmlns="http://www.w3.org/2000/svg" width="1" height="24" viewBox="0 0 1 24">${STYLE}<line class="div" x1="0.5" y1="5" x2="0.5" y2="19" stroke-width="1"/></svg>`
+export const MINI_DIVIDER = mini(1, '<line class="div" x1="0.5" y1="5" x2="0.5" y2="19" stroke-width="1"/>')
+// Expand: a drawn chevron, because the ▴ letter sits below the middle of its line.
+export const MINI_EXPAND = mini(22, '<path d="M7 14l4-4 4 4" fill="none" stroke="#8a8780" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>')
+
+// The bell: how many other chats wait, on a badge. Put away, it has a line through it and still counts, in grey. `ring`, the newest notice, makes it
+// swing once: with another one its picture is a new one, and starts again. The bell is in the very middle of a square, so the circle that lights up
+// under the pointer sits evenly around it; the badge is on its shoulder, and the bell leaves a little room round it.
+export const BELL_W = 24
+const BELL = 'M6 15.6h12M7.7 15.6v-4.7a4.3 4.3 0 0 1 8.6 0v4.7M10.7 18.3a1.4 1.4 0 0 0 2.6 0'
+export const bellPic = (count: number, hid = false, ring = ''): Pic => {
+  const n = count > 9 ? '9+' : String(count), w = count > 9 ? 15 : 11, x = BELL_W - 1.5 - w
+  return { width: BELL_W, height: BELL_W, source: `<svg xmlns="http://www.w3.org/2000/svg" width="${BELL_W}" height="${BELL_W}" viewBox="0 0 ${BELL_W} ${BELL_W}"><style>.bell{stroke:#6f6b62}.away{fill:#8a8780}@media (prefers-color-scheme: dark){.bell{stroke:#a8a49a}.away{fill:#6b6860}}
+.ring{transform-origin:12px 6px;animation:ring .9s ease-in-out .15s both}@keyframes ring{0%,100%{transform:rotate(0)}18%{transform:rotate(14deg)}38%{transform:rotate(-11deg)}58%{transform:rotate(7deg)}78%{transform:rotate(-3deg)}}
+@media (prefers-reduced-motion: reduce){.ring{animation:none}}</style>${count ? `<mask id="m"><rect width="${BELL_W}" height="${BELL_W}" fill="#fff"/><rect x="${x - 1.5}" y="0.5" width="${w + 3}" height="14" rx="7" fill="#000"/></mask>` : ''}
+<g${count ? ' mask="url(#m)"' : ''}><g${ring ? ` id="r-${esc(ring)}"` : ''} class="bell${ring ? ' ring' : ''}" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${BELL}"/>${hid ? '<path d="M5.6 5.6l12.8 13"/>' : ''}</g></g>${count ? `
+<rect class="${hid ? 'away' : 'on'}" x="${x}" y="2" width="${w}" height="11" rx="5.5"${hid ? '' : ' fill="#d2553a"'}/><text class="num" x="${x + w / 2}" y="10.6" text-anchor="middle" font-size="8.5" font-weight="700" fill="#fff" ${FONT}>${n}</text>` : ''}</svg>` }
+}
+
+// What the row has room for, from everything down to the crab with the 5-hour figure. It gives up the least useful thing first:
+// the word "tokens", the lifetime count, the little bars, the week, and last the model's name (the crab's alt still says it).
+export const MINI_GAP = 1.5 // columns between two pieces
+const COLUMN = 7.5 // pixels, about
+type MiniPart = { key: string; pic: Pic }
+export const miniRow = (chip: Chip, five: Meter, week: Meter, tokens: string, columns: number): { title?: Pic; parts: MiniPart[] } => {
+  const title = miniTitle(chip.title, chip.locked)
+  const row = (bars: boolean, o: { title?: boolean; week?: boolean; life?: string }) => ({
+    title: o.title === false ? undefined : title,
+    parts: [
+      { key: 'five', pic: miniMeter(five, bars) },
+      ...(o.week === false ? [] : [{ key: 'week', pic: miniMeter(week, bars) }]),
+      ...(o.life ? [{ key: 'life', pic: miniTokens(o.life) }] : []),
+    ],
+  })
+  const rows = [
+    row(true, { life: tokens }), row(true, { life: tokens.replace(/ tokens$/, '') }), row(true, {}),
+    row(false, {}), row(false, { week: false }), row(false, { week: false, title: false }),
+  ]
+  // The crab, the title, the parts with a divider between each two, and Expand, a gap between all of them.
+  const wide = (r: (typeof rows)[number]) => {
+    const pics = [...(r.title ? [r.title] : []), ...r.parts.map(p => p.pic)], dividers = r.parts.length - 1
+    return CANVAS_W * MINI_U + MINI_EXPAND.width + dividers + pics.reduce((sum, p) => sum + p.width, 0) + (pics.length + dividers + 1) * MINI_GAP * COLUMN
+  }
+  return rows.find(r => wide(r) <= columns * COLUMN) ?? rows[rows.length - 1]!
+}
 
 // ---------- What the banner says, from the route and usage state (the terminal draws these as text).
 // The model with its version: the one that really answered in this chat, else the version that model last answered with (any chat), else the bare name.

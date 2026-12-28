@@ -13,6 +13,40 @@ export const newsRow = (line: string) => {
 export const isFix = (title: string) => /^fix(e[sd])?\b/i.test(title)
 export const NEWS_ROWS = 4 // what fits the band, with its button, without scrolling
 
+// ---------- The fit: the desktop app shows about 350 pixels of the band before it scrolls and says only how many columns (7.5 pixels) it is wide, so the card's height is
+// worked out here, and the roomiest step that keeps Continue in sight is taken. Sizes are the app's own text sizes; `gap` and `block` are rows of 20 pixels.
+export const NEWS_HIGH = 330
+const LINE = { title: 28, heading: 20, body: 20, footnote: 17, caption: 17 }, WIDE = { title: 11.6, heading: 8.2, body: 7.6, footnote: 6.6, caption: 6.1 } // a line's height, a letter's width
+const STEPS = [
+  { head: 'title', icon: 34, title: 'body', titleMax: 3, text: 'footnote', textMax: 3, plainMax: 4, gap: 0.4, block: 0.6, tall: 188, flat: 480 },
+  { head: 'heading', icon: 26, title: 'body', titleMax: 2, text: 'footnote', textMax: 1, plainMax: 2, gap: 0.4, block: 0.4, tall: 150, flat: 360 },
+  { head: 'heading', icon: 20, title: 'footnote', titleMax: 2, text: 'caption', textMax: 1, plainMax: 2, gap: 0.2, block: 0.4, tall: 120, flat: 260 },
+  { head: 'heading', icon: 20, title: 'footnote', titleMax: 1, text: 'caption', textMax: 1, plainMax: 1, gap: 0.2, block: 0.2, tall: 104, flat: 0 },
+] as const
+type Row = { title: string; text: string }
+// How high the card comes out, in pixels, and how wide its picture is drawn (0: left out).
+export const newsHeight = (cols: number, rows: readonly Row[], s: typeof STEPS[number]) => {
+  // Beside the words the picture narrows before the buttons would take two lines.
+  const narrow = cols < 66, inner = cols * 7.5 - 30, hero = Math.floor(narrow ? Math.min(s.flat, inner) : Math.max(104, Math.min(s.tall, inner - 16 - 320)))
+  const list = narrow ? inner : inner - hero - 16, words = list - s.icon - 12
+  const lines = (chars: number, size: keyof typeof WIDE, room: number, most = 9) => Math.min(most, Math.max(1, Math.ceil(chars * WIDE[size] * 1.08 / room)))
+  const row = (r: Row) => Math.max(s.icon, r.text ? lines(r.title.length, s.title, words, s.titleMax) * LINE[s.title] + lines(r.text.length, s.text, words, s.textMax) * LINE[s.text]
+    : lines(r.title.length, s.text, words, s.plainMax) * LINE[s.text])
+  const column = lines(23, s.head, list) * LINE[s.head] + rows.reduce((h, r) => h + s.gap * 20 + row(r), 0) + s.block * 20 + (list < 320 ? 64 : 28) // the buttons take two lines where one is short
+  const picture = hero * (narrow ? HERO.flat[1] / HERO.flat[0] : HERO.tall[1] / HERO.tall[0])
+  return { hero, height: Math.ceil(26 + (narrow ? column + (hero ? picture + 16 : 0) : Math.max(column, picture))) }
+}
+// The last step still too high for this many changes: show one change fewer, never fewer than one.
+export const fitNews = (cols: number, rows: readonly Row[]) => {
+  for (let count = rows.length; ; count--) {
+    for (const s of STEPS) {
+      const { hero, height } = newsHeight(cols, rows.slice(0, count), s)
+      if (height <= NEWS_HIGH) return { ...s, hero, height, count }
+    }
+    if (count <= 1) return { ...STEPS[STEPS.length - 1]!, hero: 0, height: NEWS_HIGH, count }
+  }
+}
+
 // ---------- Icons: white line drawings (24 x 24) on a coloured tile, picked by what the change is about; its title counts before its text.
 const line = (d: string) => `<path d="${d}"/>`, dot = (x: number, y: number, r = 1.6) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" stroke="none"/>`
 const ICONS: readonly [name: string, about: RegExp, from: string, to: string, art: string][] = [

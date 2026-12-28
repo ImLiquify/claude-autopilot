@@ -1,25 +1,61 @@
 import { expect, test } from 'claude-code/testing'
 
-import { bannerSvg, chipOf, lockHint, meterOf, miniCrab, miniMeter, miniTokens, routeLine, tokenText, usageText } from './banner'
+import { bannerSvg, chipOf, lockHint, meterOf, MINI_CRAB_H, MINI_EXPAND, MINI_GAP, MINI_H, miniCrab, miniMeter, miniRow, miniTitle, miniTokens, routeLine, tokenText, usageText } from './banner'
 
-test('the minimized row: crab with the model, meters, lifetime tokens, each 24px tall', async () => {
-  const crab = miniCrab('Opus · low', 'work')
-  for (const s of ['Opus · low', 'class="tap"']) expect(crab).toContain(s)
-  expect(crab).not.toContain('slot') // no background behind the crab
+test('the minimized row: every piece is the same height, with its size told and its text on one line', async () => {
+  expect(miniCrab('work').source).toContain('class="tap"')
   const meter = miniMeter({ label: '5-hour', pct: 91, sub: 'resets in 12m' })
-  for (const s of ['5-hour', '91%', '#e5484d', 'height="24"']) expect(meter).toContain(s)
-  expect(miniMeter({ label: 'Week', sub: 'loading…' })).toContain('…')
+  for (const s of ['5-hour', '91%', '#e5484d']) expect(meter.source).toContain(s)
+  expect(miniMeter({ label: 'Week', sub: 'loading…' }).source).toContain('…')
+  const bare = miniMeter({ label: '5-hour', pct: 91, sub: '' }, false)
+  expect(bare.source).toContain('91%')
+  expect(bare.source).not.toContain('<rect')
   const life = miniTokens('Lifetime 10.6B tokens')
-  for (const s of ['>Lifetime<', '>10.6B tokens<']) expect(life).toContain(s)
+  for (const s of ['>Lifetime<', '>10.6B tokens<']) expect(life.source).toContain(s)
+  for (const p of [meter, bare, life, MINI_EXPAND, miniTitle('Opus 5.6 Medium'), miniTitle('Fable 5.2', true)]) {
+    expect(p.height).toBe(MINI_H)
+    expect(p.source).toContain(`width="${p.width}" height="${MINI_H}"`)
+    for (const [, y] of p.source.matchAll(/<text[^>]* y="([^"]+)"/g)) expect(y).toBe('16')
+  }
+})
+
+test('the minimized crab: the room above its head is outside its own height, so it is centred on the text', () => {
+  const crab = miniCrab('idle')
+  expect(Math.round(MINI_CRAB_H * 10) / 10).toBe(25.6) // 8 blocks of 3.2
+  expect(crab.height).toBe(38.4)
+})
+
+test('the minimized row gives things up as it narrows, and always fits', () => {
+  const chip = { title: 'Opus 5.6 Medium', sub: '', locked: false }, five = { label: '5-hour', pct: 100, sub: '' }, week = { label: 'Week', pct: 100, sub: '' }
+  const at = (columns: number) => miniRow(chip, five, week, 'Lifetime 16.8B tokens', columns)
+  const shown = (columns: number) => [at(columns).title ? 'title' : '', ...at(columns).parts.map(p => p.key)].filter(Boolean).join(' ')
+  expect(shown(120)).toBe('title five week life')
+  expect(at(120).parts[2]!.pic.source).toContain('16.8B tokens')
+  expect(at(89).parts[2]!.pic.source).toContain('>16.8B<')
+  // The width and figures of the report that started this: all of it still fits, on one line.
+  expect(miniRow({ ...chip, title: 'Opus 5.6' }, { ...five, pct: 2 }, { ...week, pct: 1 }, 'Lifetime 16.8B tokens', 84).parts.length).toBe(3)
+  expect(shown(70)).toBe('title five week')
+  expect(shown(55)).toBe('title five week')
+  expect(at(55).parts[0]!.pic.source).not.toContain('<rect') // no little bars any more
+  expect(shown(45)).toBe('title five')
+  expect(shown(30)).toBe('five')
+  let last = 99
+  for (let columns = 130; columns >= 28; columns--) {
+    const { title, parts } = at(columns), n = parts.length + (title ? 1 : 0)
+    const px = 73.6 + 22 + (title?.width ?? 0) + parts.reduce((sum, p) => sum + p.pic.width, 0) + parts.length - 1 + (n + parts.length) * MINI_GAP * 7.5
+    expect(px <= columns * 7.5).toBe(true)
+    expect(n <= last).toBe(true)
+    last = n
+  }
 })
 
 test('eyes blink with a hidden lid, and every block sits on whole units', async () => {
-  const svg = miniCrab('x', 'think')
+  const svg = miniCrab('think').source
   expect(svg).toContain('<rect opacity="0" class="lid"')
   expect(svg).not.toContain('scaleY')
   // Whole blocks only, or at 125% scaling the eyes and legs round unevenly: that was the broken eye.
   for (const pose of ['idle', 'think', 'work', 'sleep', 'guitar', 'games', 'rope', 'juggle'] as const) {
-    for (const [r] of miniCrab('x', pose).matchAll(/<rect[^>]*>/g)) {
+    for (const [r] of miniCrab(pose).source.matchAll(/<rect[^>]*>/g)) {
       for (const [, n] of r.matchAll(/ (?:x|y|width|height)="([^"]+)"/g)) expect(Number.isInteger(Number(n))).toBe(true)
     }
   }
@@ -28,8 +64,8 @@ test('eyes blink with a hidden lid, and every block sits on whole units', async 
 test('one drawing, only scaled: the full card and the minimized strip draw the same mascot', async () => {
   for (const pose of ['idle', 'think', 'work', 'sleep', 'guitar', 'games', 'rope', 'juggle'] as const) {
     const full = bannerSvg({ title: 'm', sub: 'x', locked: false }, { label: 'S', sub: '' }, { label: 'W', sub: '' }, 't', pose)[0]
-    const mini = miniCrab('m', pose)
-    const art = (s: string) => s.slice(s.indexOf('shape-rendering'), s.indexOf('</g>\n<text') + 4)
+    const mini = miniCrab(pose).source
+    const art = (s: string) => s.slice(s.indexOf('shape-rendering'), s.includes('</g>\n<text') ? s.indexOf('</g>\n<text') + 4 : s.lastIndexOf('</svg>'))
     expect(full).toContain('scale(4)')
     expect(mini).toContain('scale(3.2)')
     expect(art(full)).toBe(art(mini))
@@ -37,10 +73,10 @@ test('one drawing, only scaled: the full card and the minimized strip draw the s
 })
 
 test('idle: the eyes look left and right, then blink; asleep: eyes shut and three Zs', async () => {
-  const idle = miniCrab('m', 'idle')
+  const idle = miniCrab('idle').source
   for (const s of ['class="look"', 'class="lt"', 'class="lb"']) expect(idle).toContain(s)
   expect(idle).not.toContain('class="t2 z')
-  const sleep = miniCrab('m', 'sleep')
+  const sleep = miniCrab('sleep').source
   for (const s of ['x="9" y="2" width="2" height="1" fill="#1f1e1b"', 'class="t2 z z1"', 'class="t2 z z3"', '>Z</text>']) expect(sleep).toContain(s)
   expect(sleep).not.toContain('height="2" fill="#1f1e1b"') // no open eyes
 })
@@ -60,7 +96,7 @@ test('the desktop card draws the model, both rings with resets, the lock and dar
 
 test('activities are flip-books: one frame at a time, frame 0 alone when motion is reduced', async () => {
   for (const [pose, name, n] of [['guitar', 'gtr', 2], ['games', 'pad', 4], ['rope', 'rope', 4], ['juggle', 'jug', 12]] as const) {
-    const svg = miniCrab('m', pose)
+    const svg = miniCrab(pose).source
     expect(svg).toContain(`<g class="${name}0">`)
     expect(svg).toContain(`<g class="${name}${n - 1}" opacity="0">`)
     expect(svg).not.toContain(`class="${name}${n}"`)
@@ -70,7 +106,7 @@ test('activities are flip-books: one frame at a time, frame 0 alone when motion 
 
 test('the eyes stay a block inside the body, even looking aside', async () => {
   for (const pose of ['idle', 'think', 'work', 'guitar', 'games', 'rope', 'juggle'] as const) {
-    for (const [, x] of miniCrab('m', pose).matchAll(/<rect x="(\d+)" y="\d+" width="1" height="2" fill="#1f1e1b"/g)) {
+    for (const [, x] of miniCrab(pose).source.matchAll(/<rect x="(\d+)" y="\d+" width="1" height="2" fill="#1f1e1b"/g)) {
       expect(Number(x)).toBeGreaterThanOrEqual(pose === 'idle' ? 10 : 9) // idle eyes slide a block either way
       expect(Number(x)).toBeLessThanOrEqual(pose === 'idle' ? 13 : 14)
     }
@@ -104,8 +140,8 @@ test("Autopilot staying on a model is not drawn as the person's lock; a locked m
   expect(lockHint(pinned, true)).toContain('/lock off')
   expect(lockHint({ ...pinned, ctx: 120_000 })).toContain('read this whole chat once (about 120k tokens)')
   expect(lockHint({ ...pinned, ctx: 120_000, used: { model: 'fable' } })).not.toContain('whole chat')
-  expect(miniCrab('Fable 5.2 High', 'idle', true)).toContain('stroke="#d97757"')
-  expect(miniCrab('Fable 5.2 High', 'idle')).not.toContain('stroke="#d97757"')
+  expect(miniTitle('Fable 5.2 High', true).source).toContain('stroke="#d97757"')
+  expect(miniTitle('Fable 5.2 High').source).not.toContain('stroke="#d97757"')
 })
 
 test('the line about tokens is never cut off, not even with a huge lifetime count in a long chat', () => {

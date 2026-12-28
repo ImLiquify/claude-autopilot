@@ -9,7 +9,7 @@ const U = { input_tokens: 300, output_tokens: 2, cache_read_input_tokens: 0, cac
 const BAND = { component: 'AbovePrompt', props: { hasSurvey: false, isWorking: false, maxRows: 12, bodyColumns: 120, scroll: { offset: 0, bodyRows: 12 }, view: {} } as never } as const
 const USAGE = (five: number) => `{"five_hour":{"utilization":${five},"resets_at":"2026-10-19T04:30:00+00:00"},"seven_day":{"utilization":74,"resets_at":"2026-10-22T06:00:00+00:00"}}`
 
-type World = { firstRun?: boolean; compared?: number; app?: string; appCalls?: number; compare?: string; many?: number; menu?: string; newest?: Record<string, string>; asked?: string[]; saved?: unknown; runs?: string[]; toasts?: string[]; registered?: string[]; kept?: Record<string, unknown>[]; answers?: Record<string, string>; focusOf?: (string | undefined)[]; filled?: string[]; turns?: number; seen?: { model: string; effort?: unknown }; tool: { result: string; text: string; isError: boolean }; ctx: number; answer: string; five: number; fetches: number; classified: number; check?: unknown; down?: boolean; history: string[]; writes: string[]; commands: string[]; appended: string[]; submitted: string[]; graphRuns: string[]; cleanRuns: string[]; cleanOut: Record<string, unknown>; agents: string[]; hasGraph?: boolean; isRepo?: boolean; remote?: string; changelog?: string; handoffModel?: string; compactFocus?: string; noClear?: boolean; cleanFail?: string; life?: string; updateOut?: string; noCli?: boolean; stuckUntilAdded?: boolean; store?: Record<string, unknown>; files: Record<string, string>; clock?: ReturnType<typeof mock.clock> }
+type World = { firstRun?: boolean; chats?: object[]; chatCalls?: number; compared?: number; app?: string; appCalls?: number; compare?: string; many?: number; menu?: string; newest?: Record<string, string>; asked?: string[]; saved?: unknown; runs?: string[]; toasts?: string[]; registered?: string[]; kept?: Record<string, unknown>[]; answers?: Record<string, string>; focusOf?: (string | undefined)[]; filled?: string[]; turns?: number; seen?: { model: string; effort?: unknown }; tool: { result: string; text: string; isError: boolean }; ctx: number; answer: string; five: number; fetches: number; classified: number; check?: unknown; down?: boolean; history: string[]; writes: string[]; commands: string[]; appended: string[]; submitted: string[]; graphRuns: string[]; cleanRuns: string[]; cleanOut: Record<string, unknown>; agents: string[]; hasGraph?: boolean; isRepo?: boolean; remote?: string; changelog?: string; handoffModel?: string; compactFocus?: string; noClear?: boolean; cleanFail?: string; life?: string; updateOut?: string; noCli?: boolean; stuckUntilAdded?: boolean; store?: Record<string, unknown>; files: Record<string, string>; clock?: ReturnType<typeof mock.clock> }
 
 async function boot($: Engine, on: On, w: Partial<World> = {}) {
   const world: World = { tool: { result: 'ok', text: 'ok', isError: false }, ctx: 1000, answer: 'NORMAL', five: 76, fetches: 0, classified: 0, history: [], writes: [], commands: [], appended: [], submitted: [], graphRuns: [], cleanRuns: [], cleanOut: {}, agents: [], hasGraph: true, files: {}, ...w }
@@ -26,6 +26,11 @@ async function boot($: Engine, on: On, w: Partial<World> = {}) {
   on('session.authorize', () => ({ value: { handle: 'h', kind: 'bearer' } }) as never)
   on('http.fetch', (_$, e) => String((e as { url?: string }).url).includes('raw.githubusercontent') ? { value: { status: world.remote ? 200 : 404, ok: !!world.remote, headers: {}, text: !world.remote ? '' : String((e as { url?: string }).url).endsWith('CHANGELOG.md') ? world.changelog ?? '' : `{"version":"${world.remote}"}` } } as never : (world.fetches++, { value: world.down ? { status: 429, ok: false, headers: {}, text: '' } : { status: 200, ok: true, headers: {}, text: USAGE(world.five) } }) as never)
   on('mcp.call', (_$, e) => { // the Claude app's usage card; undefined: an app without it, such as the terminal
+    if ((e as { tool?: string }).tool === 'list_sessions') { // the app's list of the other chats
+      world.chatCalls = (world.chatCalls ?? 0) + 1
+      if (world.chats === undefined) throw new Error('no such server')
+      return { value: { content: [{ type: 'text', text: JSON.stringify(world.chats) }], isError: false } } as never
+    }
     world.appCalls = (world.appCalls ?? 0) + 1
     if (world.app === undefined) throw new Error('no such server')
     return { value: { content: [{ type: 'text', text: world.app }], isError: false } } as never
@@ -926,7 +931,7 @@ test('usage: the same after a reset where the app has no usage card, from the ac
   await own($, 47, ['context'])
   await own($, 47, ['rateLimits']) // the limit status changed, the figure did not
   expect(await barText($)).not.toContain('47%')
-  expect(w.appCalls).toBe(1) // not there: not asked again every few seconds
+  expect(w.appCalls! < 6).toBe(true) // not there: asked a few times, each time later, not every few seconds
 })
 
 test('usage: when the app cannot say right now, the account address answers, and the app is asked again', async ($, on) => {
@@ -1187,6 +1192,26 @@ test('minimize: Minimize leaves the crab and ring with an Expand button, remembe
   expect(await ui.find({ key: await keyOf(ui, 'power') } as never)).toBeDefined()
   expect(store.mini).toBe(false)
   await ui.unmount()
+})
+
+test('minimized: one row that never wraps, with less in it when the column is narrow, and Expand always there', async ($, on) => {
+  const w = await boot($, on, { store: { mini: true } })
+  const says = async (columns: number) => {
+    const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'AbovePrompt', props: { ...(BAND.props as object), bodyColumns: columns } as never })
+    await w.clock!.advance(10)
+    const boxes = (await ui.findAll({ type: 'Box' } as never)) as { key?: string; props: { key?: string; flexWrap?: string } }[]
+    expect(boxes.length > 2).toBe(true)
+    expect(boxes.some(b => b.props.flexWrap === 'wrap')).toBe(false)
+    const pics = (await ui.findAll({ type: 'Svg' } as never)) as { props: { alt: string; width?: number; height?: number } }[]
+    for (const p of pics) expect(!!p.props.width && !!p.props.height).toBe(true) // its place is kept while it loads
+    expect(await ui.find({ type: 'Button', key: await keyOf(ui, 'expand') } as never)).toBeDefined()
+    await ui.unmount()
+    return pics.map(p => p.props.alt).join(' | ')
+  }
+  const wide = await says(120), slim = await says(25)
+  for (const s of ['5-hour', 'Week', 'Lifetime']) expect(wide).toContain(s)
+  expect(slim).toContain('5-hour')
+  for (const s of ['Week', 'Lifetime']) expect(slim).not.toContain(s)
 })
 
 test('Clean: scan shows findings, turn off runs only on a press, and delete asks first', async ($, on) => {
@@ -2551,5 +2576,170 @@ test('desktop Settings: Clean shows its findings on its page while Settings is o
   expect(await found()).toBe(1)
   await tap(ui, 'prefs-done')
   expect([await where(ui), await found()]).toEqual(['bar', 1])
+  await ui.unmount()
+})
+
+// ---------- Notices about other chats
+const NOON = Date.parse('2026-10-19T02:00:00Z')
+const other = (id: string, state: string, sec = 5) => ({ sessionId: `local_${id}`, title: `Chat ${id}`, cwd: `C:\\Work\\${id}`, state, lastActivityAt: new Date(NOON - sec * 1000).toISOString(), group: null, link: `claude://claude.ai/epitaxy/local_${id}` })
+const inStack = async (ui: Bar) => ((await ui.findAll({ type: 'Button', in: 'chats' } as never)) as { key?: string }[]).map(b => b.key).filter(k => k?.startsWith('open-')).map(k => k!.slice(11))
+const cardsOf = async (ui: Bar) => (((await ui.drawn({ in: 'chats' } as never)) as unknown as Drawn).children as Drawn[]).filter(c => String(c?.props?.key).startsWith('local_'))
+const stackTall = async (ui: Bar) => ((await ui.drawn({ in: 'chats' } as never)) as unknown as Drawn).props!.height as number
+// The real program moves on the real clock.
+const settle = async (ui: Bar) => { let was = -9, same = 0; for (let i = 0; i < 9000 && same < 400; i++) { await ui.advance(16); const h = await stackTall(ui); same = h === was ? same + 1 : 0; was = h } return was }
+
+test('other chats: one that finished or needs an answer shows above the bar, fans out under the pointer and folds back', SLOW, async ($, on) => {
+  await boot($, on, { chats: [other('a', 'unread', 30), other('b', 'needs_input', 10), other('c', 'failed', 20), other('d', 'working')] })
+  const ui = await desktop($)
+  const low = await settle(ui)
+  expect(await inStack(ui)).toEqual(['b']) // the newest in front; the two behind it show an edge and nothing to press
+  const folded = await cardsOf(ui)
+  expect([folded.map(c => c.props!.key), folded.map(c => c.props!.left)]).toEqual([['local_a', 'local_c', 'local_b'], [2.4, 1.2, 0]])
+  await ui.pointer({ type: 'enter', x: 5, y: 2, in: 'chats' } as never)
+  await ui.advance(150)
+  const high = await settle(ui)
+  expect([high > low, (await inStack(ui)).sort()]).toEqual([true, ['a', 'b', 'c']])
+  const front = (cards: Drawn[]) => cards.find(c => c.props!.key === 'local_b')!.props!
+  expect([front(await cardsOf(ui)).bottom, front(await cardsOf(ui)).height]).toEqual([front(folded).bottom, front(folded).height]) // the front card has not moved
+  await ui.pointer({ type: 'leave', x: 5, y: 2, in: 'chats' } as never)
+  await ui.advance(250)
+  expect([await settle(ui), await inStack(ui)]).toEqual([low, ['b']])
+  await ui.unmount()
+})
+
+test('other chats: Dismiss closes one in every chat, Open hands the app its link, and Clear all empties the stack', SLOW, async ($, on) => {
+  const w = await boot($, on, { chats: [other('a', 'unread', 30), other('b', 'needs_input', 10), other('c', 'unread', 20)] })
+  const ui = await desktop($)
+  await ui.press({ key: 'hide-local_b', in: 'chats' } as never)
+  await settle(ui)
+  expect([await inStack(ui), Object.keys(w.store!.chatsHidden as object)]).toEqual([['c'], ['local_b']])
+  await ui.press({ key: 'open-local_c', in: 'chats' } as never)
+  await settle(ui)
+  expect([w.runs!.filter(r => r.includes('epitaxy')), await inStack(ui)]).toEqual([[`${w.runs!.find(r => r.includes('epitaxy'))!.split(' claude:')[0]} claude://claude.ai/epitaxy/local_c`], ['a']])
+  await ui.post({ hide: ['local_a'] } as never, { in: 'chats' } as never)
+  await w.clock!.advance(6_000)
+  expect(await box(ui, 'chats-box')).toBeUndefined() // folded away, then gone; the next readings leave it so
+  w.chats = [other('b', 'working')]
+  await w.clock!.advance(5_000)
+  w.chats = [other('b', 'unread', 0)]
+  await w.clock!.advance(5_000)
+  await settle(ui)
+  expect(await inStack(ui)).toEqual(['b']) // it went on and finished: a new notice
+  await ui.unmount()
+})
+
+test('other chats: a press anywhere on a card opens its chat, and Open alone has a fill behind it', SLOW, async ($, on) => {
+  const w = await boot($, on, { chats: [other('a', 'unread', 30)] })
+  const ui = await desktop($)
+  const tall = await settle(ui)
+  const [card] = await cardsOf(ui)
+  const acts = (card!.children as Drawn[]).find(c => c?.props?.key === 'acts')!
+  const [open, hide] = (acts.children as Drawn[]).filter(Boolean).map(b => ((b.children as Drawn[])[0]!.props ?? {}) as { backgroundColor?: string })
+  expect([!!open!.backgroundColor, hide!.backgroundColor]).toEqual([true, undefined])
+  // Near the card's left end, far from its buttons: the badge and the words.
+  const y = tall + 1 - (card!.props!.bottom as number) - (card!.props!.height as number) / 2
+  for (const type of ['down', 'up']) await ui.pointer({ type, x: 8, y: Math.floor(y), fine: { x: 8, y }, button: 'left', in: 'chats' } as never)
+  await settle(ui)
+  await w.clock!.advance(6_000) // folded away, then gone
+  expect([w.runs!.filter(r => r.includes('epitaxy')).length, await box(ui, 'chats-box')]).toEqual([1, undefined])
+  await ui.unmount()
+})
+
+test('other chats: nothing without the Claude app, with the setting off or with Autopilot off', SLOW, async ($, on) => {
+  const w = await boot($, on, {})
+  const ui = await desktop($)
+  await w.clock!.advance(600_000)
+  const asked = w.chatCalls!
+  expect([await box(ui, 'chats-box'), await box(ui, 'bell'), asked]).toEqual([undefined, undefined, 7]) // no such list here: asked less and less, then left alone
+  w.chats = [other('a', 'unread')]
+  w.store!.chats = 'off'
+  await w.clock!.advance(600_000)
+  expect([await box(ui, 'chats-box'), w.chatCalls]).toEqual([undefined, asked])
+  delete w.store!.chats
+  w.chats = [{ ...other('a', 'unread'), lastActivityAt: new Date(NOON + 1_200_000).toISOString() }]
+  await w.clock!.advance(5_000)
+  expect(!!(await box(ui, 'chats-box'))).toBe(true)
+  await flip(ui, 'power')
+  expect(await box(ui, 'chats-box')).toBeUndefined()
+  await ui.unmount()
+})
+
+test('other chats: a chat that starts before the app has joined it still gets its notices, seconds later', SLOW, async ($, on) => {
+  const w = await boot($, on, {})
+  const ui = await desktop($)
+  w.chats = [other('a', 'needs_input')]
+  await w.clock!.advance(10_000)
+  expect([!!(await box(ui, 'chats-box')), !!(await box(ui, 'bell'))]).toEqual([true, true])
+  await ui.unmount()
+})
+
+test('other chats: the bell counts them, puts them away behind the bar in every chat and brings them back, on the full and the minimized bar', SLOW, async ($, on) => {
+  const w = await boot($, on, { chats: [other('a', 'unread', 90), other('b', 'needs_input', 80)] })
+  const ui = await desktop($)
+  const says = () => word(ui, 'bell')
+  const framed = async () => [!!(await box(ui, 'chats-box')), !!(await box(ui, 'page')), !!(await box(ui, 'box-1'))]
+  for (const mini of [false, true]) {
+    if (mini) await tap(ui, 'mini')
+    expect([await says(), await framed()]).toEqual(['Hide notifications (2 waiting)', [true, true, true]])
+    await tap(ui, 'bell')
+    expect([await says(), await inStack(ui), w.store!.chatsTucked]).toEqual(['Show notifications (2 waiting)', [], true])
+    await w.clock!.advance(6_000)
+    expect(await framed()).toEqual([false, false, false]) // nothing of them is left: the app's own box is back
+    await tap(ui, 'bell')
+    await settle(ui)
+    expect([await says(), await inStack(ui), w.store!.chatsTucked]).toEqual(['Hide notifications (2 waiting)', ['b'], false])
+  }
+  w.store!.chatsTucked = true // pressed in another chat
+  await w.clock!.advance(6_000)
+  expect(await framed()).toEqual([false, false, false])
+  w.chats = []
+  await w.clock!.advance(5_000)
+  expect(await says()).toBe('No other chat is waiting')
+  await ui.unmount()
+})
+
+test('other chats: in a small window the bell takes its room from the effort button, and only there', async ($, on) => {
+  await boot($, on, { chats: [other('a', 'needs_input', 80)] })
+  for (const [columns, says, gap] of [[50, 'Effort: Extra high', 0], [76, 'Max effort: Extra high', 2]] as const) {
+    const ui = await desktop($, columns)
+    expect([await word(ui, 'gear'), (await box(ui, 'right'))!.gap]).toEqual([says, gap])
+    await ui.unmount()
+  }
+})
+
+test('other chats: pressed twice quickly, the bell turns the cards round halfway, each drawn once', SLOW, async ($, on) => {
+  await boot($, on, { chats: [other('a', 'unread', 90), other('b', 'needs_input', 80)] })
+  const ui = await desktop($)
+  const low = await settle(ui)
+  await tap(ui, 'bell')
+  let h = low
+  for (let i = 0; i < 4000 && h > low * 0.6; i++) { await ui.advance(16); h = await stackTall(ui) }
+  await tap(ui, 'bell')
+  expect((await cardsOf(ui)).map(c => c.props!.key)).toEqual(['local_a', 'local_b'])
+  expect([await settle(ui), await inStack(ui)]).toEqual([low, ['b']])
+  await ui.unmount()
+})
+
+test('other chats: opening Settings sends the notices behind the bar, and Done brings them back', SLOW, async ($, on) => {
+  await boot($, on, { chats: [other('a', 'needs_input', 80)] })
+  const ui = await desktop($)
+  await measured(ui)
+  await settle(ui)
+  await tap(ui, 'prefs')
+  await ride(ui)
+  expect([await where(ui), await inStack(ui)]).toEqual(['+card', []])
+  await tap(ui, 'prefs-done')
+  await ride(ui)
+  await settle(ui)
+  expect([await where(ui), await inStack(ui)]).toEqual(['bar', ['a']])
+  await ui.unmount()
+})
+
+test('other chats: the phone gets a plain card', SLOW, async ($, on) => {
+  await boot($, on, { chats: ['a', 'b', 'c', 'd'].map((id, k) => other(id, 'unread', k + 1)) })
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'mobile', component: 'AbovePrompt', props: BAND.props } as never) as unknown as Bar
+  expect(((await ui.findAll({ type: 'Text', text: /finished/ } as never)) as unknown[]).length).toBe(3)
+  await ui.press({ key: 'chats-hide' } as never)
+  expect(await ui.find({ key: 'chats' } as never)).toBeUndefined()
   await ui.unmount()
 })

@@ -2,12 +2,14 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderChildren, RenderElement } from 'claude-code'
 
 import type { ApChat, ApClean, ApCleanItem, ApFamily, ApView } from '../types'
-import { bannerSvg, CARD_H, CARD_W, chipOf, lockHint, meterOf, MINI_DIVIDER, miniCrab, miniMeter, miniTokens, routeLine, shownModel, SWITCH_H, SWITCH_W, switchSvg, tokenText, usageText } from './banner'
+import { BELL_W, bannerSvg, bellPic, CARD_H, CARD_W, chipOf, lockHint, meterOf, MINI_CRAB_H, MINI_DIVIDER, MINI_EXPAND, MINI_GAP, miniCrab, miniRow, routeLine, shownModel, SWITCH_H, SWITCH_W, switchSvg, tokenText, usageText } from './banner'
 import * as L from './logic'
 import { ASK_H, ASK_W, askSvg, GLOW_MS, TOUR } from './tour'
 import { lift, NAV_ICON, NAV_SLIM, NAV_WIDE, navIcon, PILL_H, PILL_W, pillSvg, type Section, SECTIONS, sectionOf, SLIM_BELOW, TALL } from './panel'
 import { SCALE } from './size'
-import { iconName, isFix, NEWS_ROWS, newsHero, newsIcon, newsRow } from './news'
+import { ago, CHAT_LINK, type ChatNote, chatNotes, type Hidden, keepHidden, parseChats, SAYS } from './chats'
+import { GAP as CARD_GAP, heightOf, PAD, ROW, TINT } from './stack'
+import { HERO, fitNews, iconName, isFix, NEWS_ROWS, newsHero, newsIcon, newsRow } from './news'
 
 type $T = EngineInterface
 // Where Autopilot draws: the band above the prompt.
@@ -106,7 +108,8 @@ let edited = false // this turn changed files: the project's graph gets refreshe
 const editedFiles = new Set<string>() // every file Claude edited in this chat, copied word for word into a handoff note
 const BUSY_POLL_MS = 5_000
 const APP_POLL_MS = 15_000 // while working, when the Claude app itself gives the figure
-let appAfter = 0 // the app's usage tool is not there (the terminal, VS Code): not asked again before this time
+let appAfter = 0 // the app's usage tool is not there (yet): not asked again before this time
+let appFails = 0
 let fromApp = false // the last reading came from the app
 let ownLimits = '' // this chat's own figures as last seen: the same ones again are old news, not a new reading
 let pauseUntil = 0 // usage reads failed: wait before reading again (longer after each failure)
@@ -208,9 +211,10 @@ const appUsage = async ($: $T, now: number) => {
   if (now < appAfter) return undefined
   try {
     const r = await Promise.race([$.mcp.call('ccd_session_mgmt', 'get_usage', {}), $.clock.sleep(10_000).then(() => undefined)])
+    if (r) appFails = 0
     return !r || r.isError ? undefined : L.parseAppUsage(r.content.map(c => (c.type === 'text' ? String((c as { text?: unknown }).text ?? '') : '')).join(''))
   } catch (err) {
-    appAfter = now + 600_000
+    appAfter = now + L.appRetry(++appFails)
     log($, `the app's usage figure is not available here: ${String((err as Error)?.message ?? err)}`)
     return undefined
   }
@@ -242,6 +246,76 @@ const pollUsage = async ($: $T) => {
     await update($, view, v => ({ ...v, usageDown: true })).catch(() => undefined)
     log($, `usage endpoint unavailable (${String((err as Error)?.message ?? err)}); using the session's figures`)
     try { await fromSession($, (await $.session.usage()).rateLimits, false) } catch { /* no figures yet: the banner keeps what it has */ }
+  }
+}
+
+// ---------- Other chats: a notice above the bar when one finishes, stops with an error or waits for an answer. The Claude app's own list of
+// chats says so (the marks in its sidebar): a call inside this computer, no tokens. Without the app (the terminal, VS Code) there is no list.
+let chatsAfter = 0 // the app has no such list here (yet): not asked again before this time
+let chatFails = 0
+let askingChats = false
+const HIDDEN = 'chatsHidden' // closed notices, for every chat
+const TUCKED = 'chatsTucked' // the bell put them all away, for every chat
+const FOLD_MS = 900 // longer than the last card takes to leave
+// Every change goes through here. With nothing left to show, the stack moves out of sight first and is then taken out.
+const setTray = async ($: $T, change: Partial<Pick<ApView, 'chats' | 'chatsHid' | 'chatsOn'>>) => {
+  await update($, view, v => {
+    const next = { ...v, ...change }
+    const tray: ApView['tray'] = next.chats?.length && !next.chatsHid ? 'up' : v.tray && 'down'
+    return tray === v.tray && next.chatsOn === v.chatsOn && next.chatsHid === v.chatsHid && same(next.chats, v.chats) ? v : { ...next, tray }
+  })
+  if ((await read($, view)).tray === 'down') $.clock.after(FOLD_MS, () => void update($, view, v => (v.tray === 'down' ? { ...v, tray: undefined } : v)).catch(() => undefined))
+}
+const setChats = ($: $T, chats: ChatNote[]) => setTray($, { chats: chats.length ? chats : undefined })
+// The bell: puts the notices away, or brings them back, in every chat. With none waiting it says so.
+const pressBell = async ($: $T) => {
+  const v = await read($, view)
+  if (!v.chats?.length) return void $.ui.toast('No other chat is waiting for you.')
+  await $.store.set(TUCKED, !v.chatsHid)
+  await setTray($, { chatsHid: !v.chatsHid })
+}
+const readChats = async ($: $T) => {
+  const now = await $.clock.now()
+  if (askingChats || now < chatsAfter) return
+  if (!(await isOn($, 'chats'))) return setTray($, { chats: undefined, chatsOn: undefined })
+  askingChats = true
+  try {
+    const r = await Promise.race([$.mcp.call('ccd_session_mgmt', 'list_sessions', { limit: 200 }), $.clock.sleep(10_000).then(() => undefined)])
+    if (r) chatFails = 0
+    const rows = !r || r.isError ? undefined : parseChats(r.content.map(c => (c.type === 'text' ? String((c as { text?: unknown }).text ?? '') : '')).join(''))
+    if (!rows) return
+    const had = ((await $.store.get(HIDDEN)) ?? {}) as Hidden, hidden = keepHidden(rows, had)
+    if (hidden !== had) await $.store.set(HIDDEN, hidden)
+    if ((await read($, view)).off) return // switched off while the app was answering
+    const chats = chatNotes(rows, hidden, now)
+    await setTray($, { chats: chats.length ? chats : undefined, chatsOn: true, chatsHid: (await $.store.get(TUCKED)) === true })
+  } catch (err) {
+    chatsAfter = now + L.appRetry(++chatFails)
+    log($, `the app's list of chats is not available here: ${String((err as Error)?.message ?? err)}`)
+  } finally {
+    askingChats = false
+  }
+}
+const hideChats = async ($: $T, ids: readonly string[]) => {
+  const chats = (await read($, view)).chats ?? [], gone = chats.filter(c => ids.includes(c.id))
+  if (!gone.length) return
+  await setChats($, chats.filter(c => !ids.includes(c.id)))
+  await $.store.set(HIDDEN, { ...((await $.store.get(HIDDEN)) as Hidden | undefined), ...Object.fromEntries(gone.map(c => [c.id, { kind: c.kind, at: c.at }])) })
+}
+// The app opens a chat by its own link, handed to the system the way a click on it would be.
+const openChat = async ($: $T, id: string) => {
+  const chat = (await read($, view)).chats?.find(c => c.id === id)
+  if (!chat) return
+  try {
+    if (!chat.link || !CHAT_LINK.test(chat.link)) throw new Error('it has no link')
+    const isWindows = /^[A-Za-z]:|^\\\\/.test($.plugin.root)
+    const run = (...argv: string[]) => $.process.run(argv, { timeoutMs: 15_000 })
+    const r = await (isWindows ? run('rundll32', 'url.dll,FileProtocolHandler', chat.link) : run('open', chat.link).catch(() => run('xdg-open', chat.link!)))
+    if (r.exitCode !== 0) throw new Error(`exit code ${r.exitCode}`)
+    await hideChats($, [id])
+  } catch (err) {
+    log($, `chat not opened: ${String((err as Error)?.message ?? err)}`)
+    $.ui.toast(`Autopilot could not open "${chat.title}". You can find it in the sidebar.`)
   }
 }
 
@@ -568,6 +642,7 @@ const PREFS = [
   ['ask', 'Ask before compacting', false, 'A card asks first, and you choose.', 'long'],
   ['stepup', 'Try harder when stuck', true, 'Moves up one step when a command keeps failing.', 'main'],
   ['warn', 'Warn before a usage limit', true, 'At 80% and 95% of your 5-hour or weekly limit.', 'help'],
+  ['chats', 'Tell me about other chats', true, 'A notice when one finishes or needs you.', 'help'],
   ['updates', 'Tell me about updates', true, 'Checks once when a chat starts.', 'help'],
   ['log', 'Log why each model was picked', true, 'Kept on this computer only.', 'tools'],
 ] as const
@@ -612,7 +687,7 @@ const sizeOf = async ($: $T, c: L.Choice) => {
   if ((stored === undefined || stored === null) && LEGACY[c.key] && (await $.store.get(LEGACY[c.key]!)) === 'off') return 0
   return L.choiceValue(c, stored)
 }
-const same = (a: object | undefined, b: object) => JSON.stringify(a) === JSON.stringify(b)
+const same = (a: object | undefined, b: object | undefined) => JSON.stringify(a) === JSON.stringify(b)
 const loadPrefs = async ($: $T) => {
   const prefs: Record<string, boolean | number> = {}
   await Promise.all([...PREFS.map(async ([k, , def]) => { prefs[k] = await isOn($, k, def) }), ...L.CHOICES.map(async c => { prefs[c.key] = await sizeOf($, c) })])
@@ -923,7 +998,7 @@ const goOff = async ($: $T, how: { allOff?: boolean; chatOff?: boolean }) => {
   if (busy) await recordTurn($, (await read($, view)).ctx, await $.clock.now()).catch(() => undefined) // the part of this turn that ran with it on
   busy = false
   const held = (await read($, view)).offer?.text
-  await update($, view, v => ({ ...v, ...how, off: true, lock: undefined, offer: undefined, swarm: undefined, settings: false, guide: undefined, news: undefined, glow: undefined, pose: 'idle' as const }))
+  await update($, view, v => ({ ...v, ...how, off: true, lock: undefined, offer: undefined, swarm: undefined, chats: undefined, chatsOn: undefined, tray: undefined, settings: false, guide: undefined, news: undefined, glow: undefined, pose: 'idle' as const }))
   dropHelpers() // they finish on their own; nothing here waits for them any more
   if (held) await $.prompt.fill({ text: held }).catch(() => undefined) // a message waiting on "Shorten this chat?" goes back in the box
 }
@@ -960,6 +1035,7 @@ const startUp = async ($: $T) => {
   await $.command.register({ name: 'fresh', description: 'Autopilot: shorten a long chat when a new task starts', argumentHint: 'on|off' })
   await $.command.register({ name: 'why', description: 'Autopilot: why each recent message got the model it did' })
   void pollUsage($)
+  void readChats($).catch(() => undefined)
   void countTokens($).catch(() => undefined)
   tick?.cancel()
   // Live banner: ticks every 5 s (resets roll over by themselves); reads the endpoint per busy/idle pace.
@@ -970,6 +1046,7 @@ const startUp = async ($: $T) => {
     if (shown?.guide?.auto || shown?.news?.auto) await closeSeen($).catch(() => undefined)
     // While Settings is open nothing redraws on the clock: each redraw sent the desktop's scroll back to the top. Done resumes it.
     if (shown?.prefsOpen || shown?.going) return
+    void readChats($).catch(() => undefined)
     const now = await $.clock.now()
     if (helpers()) await dropStale($)
     const working = busy || helpers() > 0 // helpers use the limit too, also while the chat itself waits for them
@@ -1129,6 +1206,7 @@ const draw = async ($: $T, e: Site) => {
     await $.store.set(k, turnOn ? 'on' : 'off')
     await loadPrefs($)
     if ((k === 'hand' || k === 'swarm') && turnOn) await $.store.delete(`${k}Tally`) // a fresh count: the pause is lifted
+    if (k === 'chats') void readChats($).catch(() => undefined)
     if (k === 'updates' && turnOn) void checkUpdate($).catch(() => undefined)
     if (k === 'updates' && !turnOn) await update($, view, x => ({ ...x, update: undefined }))
   }
@@ -1362,12 +1440,58 @@ const draw = async ($: $T, e: Site) => {
   // Everything the desktop bar shows stands in here. At rest it is the bar, or Settings in its place. On the way both are drawn: the bar stays put,
   // the card slides over it, and `grow` alone is in the flow and sets the height. Nothing appears or vanishes in sight, so there is nothing to blink.
   // `size` measures the bar from the inside; it and `grow` at rest are a hair wide.
+  // Notices about other chats, over the bar's box. The app draws one grey box round all a mod shows here, so while notices are up the page's own colour
+  // is painted over it (it reaches 14 pixels above and below the mod's part and 12 beside it) and the bar gets a box like it of its own (`framed`). The desktop draws them as a stack that fans out (stack.tsx); the phone, as a plain card.
+  // The band scrolls past 16 rows, so the fan holds as many cards as fit over the bar as it is now.
+  const chats = v.chats ?? []
+  const chatWords = (c: ChatNote) => [c.where, ago(c.at, now)].filter(Boolean).join(' · ')
+  const isUp = v.tray === 'up' && !v.prefsOpen // Settings opens: they go behind it, and come back after
+  const stack = () => {
+    const isWide = Number(e.props?.bodyColumns ?? 100) * 7.5 >= CARD_W * 2 + 8
+    const barRows = v.barRows ?? (v.mini ? 1.6 : isWide ? 6.75 : 6.75 + CARD_H / 20) + (v.update || v.addonsAsk || v.offer || v.clean ? 4 : 0)
+    const most = Math.max(2, Math.min(6, 2 + Math.floor((16 - barRows - heightOf(2, true)) / (ROW + CARD_GAP))))
+    const items = !isUp ? [] : chats.map(c => ({ id: c.id, title: c.title, says: SAYS[c.kind], about: chatWords(c), kind: c.kind, isNew: now - c.at < 60_000 }))
+    return <Box key="chats-box" flexDirection="column" marginTop={-1} marginX={-BESIDE}><ui.Client key="chats" module="./stack.tsx" width="100%" props={{ items, most, tuck: chats.length > 0 }} /></Box>
+  }
+  const BESIDE = 1.6, AROUND = { position: 'absolute', top: -PAD, bottom: -PAD, left: -BESIDE, right: -BESIDE } as const
+  const framed = (body: RenderElement) => {
+    const isFramed = !!v.tray && !v.off
+    return (
+      <Box key="band" flexDirection="column">
+        {isFramed && <Box key="page" {...AROUND} backgroundColor="userMessageBackground" />}
+        {isFramed && stack()}
+        <Box key="box" flexDirection="column">
+          {isFramed && ['userMessageBackground', TINT].map((c, k) => <Box key={`box-${k}`} {...AROUND} padding={0} borderStyle="round" borderColor="#00000000" backgroundColor={c} />)}
+          {body}
+        </Box>
+      </Box>
+    )
+  }
+  // The bell in the bar: how many wait. A press puts the notices away or brings them back. It swings when one has just come.
+  const bell = v.chatsOn && 'Svg' in ui && (() => {
+    const label = !chats.length ? 'No other chat is waiting' : `${v.chatsHid ? 'Show' : 'Hide'} notifications (${chats.length} waiting)`
+    // A button round a Box takes the Box's size and round corners: on a 24 pixel square its highlight is a circle. The row stays one line tall.
+    return (
+      <Box key="bell-seat" height={1} alignItems="center" flexShrink={0}>
+        <Button key="bell" label={label} plain onPress={() => pressBell($)}><Box key="bell-disc"><ui.Svg key="bell-pic" {...bellPic(chats.length, !!v.chatsHid && chats.length > 0, chats[0] && now - chats[0].at < 60_000 ? `${chats[0].id}-${chats[0].at}` : '')} alt={label} /></Box></Button>
+      </Box>
+    )
+  })()
+  const chatCard = !inPanel && !v.chatsHid && chats.length > 0 && (
+    <Box key="chats" flexDirection="column" borderStyle="round" borderDimColor paddingX="md" paddingY="sm" rowGap="sm">
+      {chats.slice(0, 3).map(c => <Text key={c.id}>{`${c.title}: ${SAYS[c.kind].toLowerCase()} (${chatWords(c)})`}</Text>)}
+      <Box key="buttons" flexDirection="row" gap={2} justifyContent="space-between">
+        <Text key="more" size="footnote" dimColor>{chats.length > 3 ? `and ${chats.length - 3} more` : ''}</Text>
+        <Button key="chats-hide" label={chats.length > 1 ? 'Clear all' : 'Dismiss'} plain dimColor onPress={() => hideChats($, chats.map(c => c.id))} />
+      </Box>
+    </Box>
+  )
   const stage = (bar: RenderElement) => {
     if (!inPanel) return bar
     const open = !!v.prefsOpen, going = v.going, low = v.barRows ?? TALL / 2
     const from = going?.from ?? low, tall = Math.max(TALL, from * 1.2)
     const HAIR = { position: 'absolute', top: 0, left: 0, width: 0.01, overflow: 'hidden' } as const
-    return (
+    return framed(
       <Box key="stage" flexDirection="column" overflow={going ? 'hidden' : 'visible'}>
         <Box key="grow-box" flexDirection="column" {...(!going && { ...HAIR, height: 0.05 })}>
           <ui.Client key="grow" module="./grow.tsx" width="100%" props={{ low, tall, open, going: !!going }} />
@@ -1413,7 +1537,7 @@ const draw = async ($: $T, e: Site) => {
     )
   }
   // What's new, the way a phone shows an update: opens once after one, or from Settings. The band is about 350 pixels high before it
-  // scrolls, so it shows the first few changes (fixes last), two lines each, with Continue in sight. All updates is the whole history, as words.
+  // scrolls, so it shows the first few changes (fixes last), in text as large as the width and length allow (fitNews), with Continue in sight. All updates is the whole history, as words.
   const pics = 'Svg' in ui && e.surface !== 'terminal'
   const narrow = e.surface !== 'desktop' || Number(e.props?.bodyColumns ?? 100) < 66
   const showAll = async () => {
@@ -1423,6 +1547,8 @@ const draw = async ($: $T, e: Site) => {
   const newsCard = () => {
     const { version, lines, all } = v.news!
     const rows = lines.map(newsRow), first = [...rows.filter(r => !isFix(r.title)), ...rows.filter(r => isFix(r.title))].slice(0, NEWS_ROWS)
+    // Only the desktop app draws text in sizes; the others keep theirs.
+    const fit = e.surface === 'desktop' ? fitNews(Number(e.props?.bodyColumns ?? 100), first) : undefined
     const ok = <Button key="news-ok" label="Continue" variant="primary" onPress={() => closeNews($)} />
     if (all) return (
       <Box key="news" flexDirection="column" borderStyle="round" borderDimColor paddingX="md" paddingY="sm" rowGap="sm">
@@ -1440,15 +1566,16 @@ const draw = async ($: $T, e: Site) => {
       </Box>
     )
     const list = (
-      <Box key="list" flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0} justifyContent="space-between" rowGap="md">
-        <Box key="rows" flexDirection="column" rowGap={inEditor ? 'md' : 'sm'}>
-          <Text key="title" size="title" weight="semibold">{pics ? "What's new in Autopilot" : `What's new in Autopilot ${version}`}</Text>
-          {first.map((r, k) => (
+      <Box key="list" flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0} justifyContent="space-between" rowGap={fit?.block ?? 'md'}>
+        <Box key="rows" flexDirection="column" rowGap={fit ? fit.gap : inEditor ? 'md' : 'sm'}>
+          <Text key="title" size={fit?.head ?? 'title'} weight="semibold">{pics ? "What's new in Autopilot" : `What's new in Autopilot ${version}`}</Text>
+          {first.slice(0, fit?.count).map((r, k) => (
             <Box key={`n${k}`} flexDirection="row" gap="md" alignItems={r.text ? 'flex-start' : 'center'}>
-              {pics ? <Box key="i" flexShrink={0}><ui.Svg key="svg" source={newsIcon(iconName(r.title, r.text))} alt={iconName(r.title, r.text)} /></Box> : <Text key="i">•</Text>}
+              {pics ? <Box key="i" flexShrink={0}><ui.Svg key="svg" source={newsIcon(iconName(r.title, r.text))} width={fit?.icon} height={fit?.icon} alt={iconName(r.title, r.text)} /></Box> : <Text key="i">•</Text>}
               <Box key="words" flexDirection="column" flexShrink={1} minWidth={0}>
-                <Text key="t" weight="semibold">{r.title}</Text>
-                {r.text && <Text key="d" size="footnote" dimColor maxLines={e.surface !== 'desktop' ? undefined : narrow ? 1 : 2}>{r.text}</Text>}
+                {/* A change without a short opening is a sentence, not a headline: smaller and not bold. */}
+                <Text key="t" size={fit && (r.text ? fit.title : fit.text)} weight={r.text || !fit ? 'semibold' : 'medium'} maxLines={fit && (r.text ? fit.titleMax : fit.plainMax)}>{r.title}</Text>
+                {r.text && <Text key="d" size={fit?.text ?? 'footnote'} dimColor maxLines={fit?.textMax}>{r.text}</Text>}
               </Box>
             </Box>
           ))}
@@ -1464,7 +1591,7 @@ const draw = async ($: $T, e: Site) => {
     )
     return (
       <Box key="news" flexDirection={narrow ? 'column' : 'row'} borderStyle="round" borderDimColor paddingX="md" paddingY="md" gap="lg">
-        {pics && <Box key="hero" flexDirection="row" flexShrink={0}><ui.Svg key="svg" source={newsHero(version, narrow)} alt={`Autopilot ${version} is installed`} /></Box>}
+        {pics && fit?.hero !== 0 && <Box key="hero" flexDirection="row" justifyContent="center" flexShrink={0}><ui.Svg key="svg" source={newsHero(version, narrow)} width={fit?.hero} height={fit && Math.round(fit.hero * (narrow ? HERO.flat[1] / HERO.flat[0] : HERO.tall[1] / HERO.tall[0]))} alt={`Autopilot ${version} is installed`} /></Box>}
         {list}
       </Box>
     )
@@ -1549,29 +1676,34 @@ const draw = async ($: $T, e: Site) => {
     // Max effort shows its value; a click lays the four choices beside it, the current one ticked, and Done closes.
     const max = v.maxEffort ?? 'xhigh'
     const efforts = v.settings ? L.EFFORTS.map(m => <Button key={m} label={m === max ? `✓ ${effortName(m)}` : effortName(m)} plain dimColor={m !== max} onPress={setMax(m)} />) : []
-    const gear = <Button key="gear" label={v.settings ? 'Done' : `Max effort: ${effortName(max)}`} plain onPress={flip(!v.settings)} />
+    // In a small window the bell needs the room, so the row draws closer rather than wrap under the switch.
+    const isTight = !!bell && Number(e.props?.bodyColumns ?? 100) < 60
+    const gear = <Button key="gear" label={v.settings ? 'Done' : `${isTight ? 'Effort' : 'Max effort'}: ${effortName(max)}`} plain onPress={flip(!v.settings)} />
     // Minimize: only the crab and the session ring remain (plus notices and offers, which need an answer). Remembered across restarts.
     const setMini = (mini: boolean) => async () => {
       await $.store.set('mini', mini)
       await update($, view, x => ({ ...x, mini, settings: false, prefsOpen: false }))
     }
     if (v.mini && !v.off) {
+      const { title, parts } = miniRow(chipOf(v), meterOf('5-hour', v.five, now, v.usageDown), meterOf('Week', v.week, now, v.usageDown), tokenText(v.life), Number(e.props?.bodyColumns ?? 100) - (bell ? BELL_W / 7.5 + MINI_GAP : 0))
+      const says: Record<string, string> = { five: usageText('5-hour session', v.five, now, v.usageDown), week: usageText('Week', v.week, now, v.usageDown), life: tokenText(v.life) }
       return stage(
-        <Box key="banner" flexDirection="column" gap={1}>{notice}{addonNotice}{offerCard}{cleanOut}
-          {/* The crab on the left, the rest on the right: a narrow column wraps the right group under it, still right-aligned (Expand was lost when cut off). */}
-          <Box key="mini" flexDirection="row" alignItems="center" gap={1} flexWrap="wrap">
-            {/* Every piece has its own alt: the desktop drops an Svg whose alt is empty. */}
-            <ui.Svg key="crab" source={miniCrab(chipOf(v).title, v.pose, !!v.pin)} alt={routeLine(v)} />
-            <Box key="rest" flexDirection="row" alignItems="center" justifyContent="flex-end" gap={1} flexWrap="wrap" flexGrow={1}>
-              <Box key="meters" flexDirection="row" alignItems="center" gap={1}>
-                <ui.Svg key="five" source={miniMeter(meterOf('5-hour', v.five, now, v.usageDown))} alt={usageText('5-hour session', v.five, now, v.usageDown)} />
-                <ui.Svg key="d2" source={MINI_DIVIDER} alt="│" />
-                <ui.Svg key="week" source={miniMeter(meterOf('Week', v.week, now, v.usageDown))} alt={usageText('Week', v.week, now, v.usageDown)} />
-              </Box>
-              <Box key="tail" flexDirection="row" alignItems="center" gap={1}>
-                <ui.Svg key="life" source={miniTokens(tokenText(v.life))} alt={tokenText(v.life)} />
-                <Button key="expand" label="▴" plain dimColor onPress={setMini(false)} />
-              </Box>
+        <Box key="banner" flexDirection="column" gap={1}>{chatCard}{notice}{addonNotice}{offerCard}{cleanOut}
+          {/* One row at every width: miniRow leaves out what does not fit, so nothing wraps under the crab. Rows count 20 pixels. */}
+          <Box key="mini" flexDirection="row" alignItems="center" gap={MINI_GAP} minHeight={1.6}>
+            {/* As tall as the crab itself, so the crab is centred on the text; the room above its head hangs over the top. */}
+            <Box key="crab-box" flexDirection="row" alignItems="flex-end" height={MINI_CRAB_H / 20} flexShrink={0}>
+              {/* Every piece has its own alt: the desktop drops an Svg whose alt is empty. */}
+              <ui.Svg key="crab" {...miniCrab(v.pose)} alt={routeLine(v)} />
+            </Box>
+            {title && <ui.Svg key="title" {...title} alt={chipOf(v).title} />}
+            <Box key="rest" flexDirection="row" alignItems="center" justifyContent="flex-end" gap={MINI_GAP} flexGrow={1} flexShrink={1} minWidth={0}>
+              {bell}
+              {parts.flatMap(({ key, pic }, k) => [
+                ...(k ? [<ui.Svg key={`d-${key}`} {...MINI_DIVIDER} alt="│" />] : []),
+                <ui.Svg key={key} {...pic} alt={says[key]!} />,
+              ])}
+              <Button key="expand" label="Expand" plain onPress={setMini(false)}><ui.Svg key="chevron" {...MINI_EXPAND} alt="Expand" /></Button>
             </Box>
           </Box>
         </Box>
@@ -1581,7 +1713,7 @@ const draw = async ($: $T, e: Site) => {
     const row = v.off ? <Box key="row" flexDirection="row">{power}</Box> : (
       <Box key="row" flexDirection="row" justifyContent="space-between" alignItems="center" flexWrap="wrap">
         {power}
-        <Box key="right" flexDirection="row" gap={2} alignItems="center" flexWrap="wrap">{[...efforts, gear, <Button key="mini" label="▾ Minimize" plain dimColor onPress={setMini(true)} />]}</Box>
+        <Box key="right" flexDirection="row" gap={isTight ? 0 : 2} alignItems="center" flexWrap="wrap">{[bell, ...efforts, gear, <Button key="mini" label="▾ Minimize" plain dimColor onPress={setMini(true)} />]}</Box>
       </Box>
     )
     // A native button's hover background is taller than its text line, so a gap keeps the card from covering it.
@@ -1591,7 +1723,7 @@ const draw = async ($: $T, e: Site) => {
     if (prefsCard) return <Box key="banner" flexDirection="column" gap={1}>{offerCard}{row}{prefsCard}</Box>
     const [chipCard, usageCard] = bannerSvg(chipOf(v), meterOf('5-hour session', v.five, now, v.usageDown), meterOf('Week', v.week, now, v.usageDown), tokenText(v.life, v.ctx), v.pose)
     return stage(
-      <Box key="banner" flexDirection="column" gap={1}>{notice}{addonNotice}{row}
+      <Box key="banner" flexDirection="column" gap={1}>{chatCard}{notice}{addonNotice}{row}
         <Box key="cards" flexDirection="row" gap={1} flexWrap="wrap">
           <ui.Svg key="chip" source={chipCard} alt={routeLine(v)} width={CARD_W} height={CARD_H} />
           <ui.Svg key="usage" source={usageCard} alt={`${usageText('5-hour session', v.five, now, v.usageDown)} │ ${usageText('Week', v.week, now, v.usageDown)}`} width={CARD_W} height={CARD_H} />
@@ -1602,7 +1734,7 @@ const draw = async ($: $T, e: Site) => {
   }
   if (v.off) return <Box flexDirection="column"><Box flexDirection="row">{power}</Box>{v.prefsOpen && gearRow}{prefsCard}</Box>
   return (
-    <Box flexDirection="column">{notice}{addonNotice}{settings}
+    <Box flexDirection="column">{chatCard}{notice}{addonNotice}{settings}
     <Box flexDirection="row" gap={1} flexWrap="wrap">
       {power}{gear}<Text bold>{v.pin ? '' : '🤖 '}{routeLine(v)}</Text>
       <Text dimColor>│ {usageText('5-hour session', v.five, now, v.usageDown)} │ {usageText('Week', v.week, now, v.usageDown)}</Text>
@@ -2102,6 +2234,12 @@ export const register: Register = on => {
     }
     if (e.module.endsWith('grow.tsx') && typeof said?.landed === 'boolean') {
       await landed($, said.landed)
+      return {}
+    }
+    if (e.module.endsWith('stack.tsx')) {
+      const { open, hide } = (e.data ?? {}) as { open?: unknown; hide?: unknown }
+      if (typeof open === 'string') await openChat($, open)
+      if (Array.isArray(hide)) await hideChats($, hide.map(String))
       return {}
     }
     const press = e.module.endsWith('switch-hit.tsx') ? switchPresses.get(`${e.requestId}:${e.element}`) : undefined

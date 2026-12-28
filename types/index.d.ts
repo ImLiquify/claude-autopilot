@@ -35,6 +35,10 @@ export type ApView = {
   news?: { version: string; lines: string[]; auto?: boolean; all?: boolean } // the What's new card: what changed in the installed version; all: the whole history, not the first few
   prefs?: Record<string, boolean | number> // settings: switches (true = on) and sizes in tokens (0 = never)
   offer?: { text: string; why: string; up?: boolean; focus?: string; clear?: boolean } // a shorten waiting for an answer; clear: Compact + Clear would clear the chat; up: a move to a stronger model; focus: what the summary keeps
+  chats?: { id: string; title: string; where: string; kind: 'needs' | 'failed' | 'done'; at: number; link?: string }[] // other chats that finished or need the person, newest first
+  chatsOn?: boolean // the app answers for the other chats: the bell is shown
+  chatsHid?: boolean // the bell put the notices away, in every chat; it still counts them
+  tray?: 'up' | 'down' // the desktop's notices stand over the bar, or are on their way out; absent: nothing there
   usageDown?: boolean // usage reads keep failing: old figures show as unavailable
   update?: string // a newer version on GitHub, shown as a notice with an Update button
   notes?: string[] // what changed since this copy's version, from GitHub's CHANGELOG.md

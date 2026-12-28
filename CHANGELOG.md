@@ -2,6 +2,30 @@
 
 Each version's changes, newest first. Autopilot shows the lines under every version newer than yours when it tells you an update is out ("What's new"). Every version is also a [release](https://github.com/ImLiquify/claude-autopilot/releases) with one-click installers, so you can go back to any of them.
 
+## 0.35.2 (2026-12-28)
+- Press anywhere. A press on any part of a notice now opens that chat, and Open has its own pill behind it.
+- Fits your window. What's new now picks its text size to suit the width, so Continue stays in sight.
+
+## 0.35.1 (2026-12-28)
+- Waiting chats. A chat that waits for your answer or stopped with an error now shows however long it has waited. Before, the notices forgot it after a day, while the app still marked it Waiting.
+- Bell. It lights up in a round circle under your pointer.
+- Open and the cross. On a notice they now light up under your pointer too (a pill and a circle), and Open sits a little further from the cross.
+
+## 0.35.0 (2026-12-28)
+- A bell on the bar counts the chats waiting for you. Press it to put the notices away, press it again to bring them back, in every chat at once. While they are away the bell is crossed out and still counts.
+- The notices stand above the bar now, outside its grey box. They slide out from behind the bar and go back behind it.
+- Notices no longer stay missing in some chats. A chat that opened before the Claude app was ready stopped looking for 10 minutes; now it asks again after a few seconds. The usage figures had the same fault.
+
+## 0.34.0 (2026-12-26)
+- Notices about your other chats. When another chat finishes, needs your answer or stops with an error, a card above the bar tells you which one. Open takes you there.
+- Several at once make a stack. Point at it and the cards fan out into a list; move away and they fold back. Dismiss one, or press Clear all.
+- Turn them off in Settings, under Alerts: Tell me about other chats.
+
+## 0.33.7 (2026-12-26)
+- The minimized bar is always one line. In a narrow window it leaves out the least important part (the lifetime count first, the model's name last) instead of dropping the meters to a second row.
+- The mascot, the text, the little bars and the arrow all sit on the same line, with even gaps, and the bar is a little slimmer.
+- On the full card, the mascot and the usage lines are centred too.
+
 ## 0.33.6 (2026-12-22)
 - Update always takes you to the newest version, from any older one. A copy that is stuck on an old version is pointed at the newest one again by itself.
 - Update also works when you only have the Claude app and no claude command on your computer.

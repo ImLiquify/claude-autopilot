@@ -408,6 +408,8 @@ export const whyText = (rows: readonly TraceRow[], chat: string) => {
 }
 
 // Usage reads that keep failing wait longer each time: 10 s, 20 s, 40 s … up to 10 minutes.
+// The Claude app may join a chat some seconds after it starts, so its first refusals are soon asked again; one that stays away (the terminal, VS Code) is left alone.
+export const appRetry = (fails: number) => (fails > 6 ? 600_000 : 5_000 * 2 ** (fails - 1))
 export const backoff = (fails: number) => Math.min(600_000, 10_000 * 2 ** Math.max(0, fails - 1))
 
 // The home folder itself is never a project (graphify would map everything in it), on any system.

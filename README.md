@@ -5,8 +5,8 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue" alt="License: MIT"/></a>
   <img src="https://img.shields.io/badge/Claude%20Code-plugin-d97757" alt="Claude Code plugin"/>
-  <img src="https://img.shields.io/badge/version-0.33.6-informational" alt="Version 0.33.6"/>
-  <img src="https://img.shields.io/badge/tests-1622%20passing-brightgreen" alt="1622 tests passing"/>
+  <img src="https://img.shields.io/badge/version-0.35.2-informational" alt="Version 0.35.2"/>
+  <img src="https://img.shields.io/badge/tests-1644%20passing-brightgreen" alt="1644 tests passing"/>
 </p>
 
 <p align="center">
@@ -201,7 +201,7 @@ The **Autopilot: On** switch on the left of that row turns the whole mod off and
   <img src="docs/banner-off.svg" width="730" alt="The bar switched off: only Autopilot: Off remains"/>
 </p>
 
-**Minimize.** Click **▾ Minimize** (top right of the bar) to shrink the card to a single strip: the crab with the model and effort, the 5-hour and Week meters, and your lifetime tokens. The switch, Max effort and settings are hidden until you click **▴** to expand again. Update notices and the "Shorten this chat?" card still appear. In a narrow chat column (a side panel open, or the VS Code sidebar) the bar's pieces move to a second line instead of being cut off. Your choice is remembered across restarts, but is read when a chat starts, so chats already open need a restart to pick it up. The button is hidden while Autopilot is off.
+**Minimize.** Click **▾ Minimize** (top right of the bar) to shrink the card to a single strip: the crab with the model and effort, the 5-hour and Week meters, and your lifetime tokens. The switch, Max effort and settings are hidden until you click the arrow at the right end to expand again. Update notices and the "Shorten this chat?" card still appear. The strip is always one line: in a narrow chat column (a side panel open, or the VS Code sidebar) it leaves out the lifetime count first, then the little bars, then the week, and the model's name last. Your choice is remembered across restarts, but is read when a chat starts, so chats already open need a restart to pick it up. The button is hidden while Autopilot is off.
 
 <p align="center">
   <img src="docs/banner-heavy.svg" width="730" alt="The bar on a heavy task, Max effort opened: Low, Medium, High, a ticked Extra high and Done above a card showing Opus · xhigh with the Extra effort tag"/>
@@ -233,6 +233,7 @@ The **?** beside the ⚙ plays a short tour: eight moving pictures, each with a 
 | Keep a log of why each model was picked (On) | `trace.json` keeps the last 300 entries: each decision, with the first 60 characters of the message, and what each finished message ran on, its steps and its cost | Nothing is logged |
 | Tell me when an update is out (On) | Checks GitHub once per chat | No check |
 | Warn me before I reach a usage limit (On) | A notice at 80% and at 95% of your 5-hour or weekly limit | No notice |
+| Tell me about other chats (On) | A card above the bar when another chat finishes, needs your answer or stops with an error. Desktop app only | No card |
 | Trim repeated lines in command output (Off) | When a command prints the same line many times, or a progress bar, Claude reads one copy and how many times it repeated. Unique lines and errors are always kept | Claude reads the full output |
 
 **Sizes**, each a row of choices. The line under each row shows the exact number:
@@ -262,6 +263,16 @@ For Turn off, untick anything you want to keep and press the button: plugins are
 ### 7. Update notices
 
 When a chat starts, Autopilot compares its version with the one on GitHub. If GitHub has a newer one, a small notice appears above the bar: **Autopilot 0.21.0 is out**, with **What's new**, **Update** and **Later**. What's new lists every change since your version, from [CHANGELOG.md](CHANGELOG.md). Update runs `claude plugin marketplace update autopilot` and `claude plugin update autopilot@autopilot`; restart Claude Code afterwards to use the new version. If you went back to an older version with an installer, Update takes you to the latest again. A copy that stays on its old version is pointed at GitHub again and updated once more. If that fails too, the notice tells you what to do yourself. Later hides it for that chat. Nothing updates without your click.
+
+### 8. Notices about your other chats
+
+When you work in several chats at once, a card above the bar tells you when another one **finished**, **needs your answer** or **stopped with an error**, with its name, its project and how long ago. **Open** (or a click on the card) takes you to that chat; **✕** dismisses it in every chat until that chat moves on.
+
+With more than one, the newest is in front and the others peek out behind it. Point at the stack and they fan out into a list with **Clear all**; move away and they fold back. A chat that waits for you or stopped with an error stays until it moves on, however long ago that was; one that finished more than a day ago is left to the sidebar.
+
+The **bell** on the bar counts the chats that are waiting. Press it and the notices slide away behind the bar, in every chat at once; press it again and they come back. While they are away the bell is crossed out and keeps counting.
+
+This works in the Claude desktop app, which knows the state of your chats. It uses no tokens. Turn it off in ⚙ Settings, under **Alerts**: *Tell me about other chats*.
 
 ### Extras
 
@@ -338,6 +349,8 @@ It also changes which model and effort your own messages run on. That is the poi
 
 **Changes to your chats:** shortening runs `/compact` on the chat and re-sends your message there. Autopilot runs `/clear` only if you chose *Compact + Clear*, and never starts another chat. With *Plugins only when asked* on, the list of other plugins' skills and agents Claude reads is shortened to their names; the plugins themselves are not changed.
 
+**What it reads from the Claude app:** the names and states of your other chats, every 5 seconds, for the notices about them. It stays on your computer; what is said in those chats is not read. Turn it off in ⚙ (*Tell me about other chats*).
+
 **Changes to your files:** pressing **Update** on a copy that an installer pinned to an older version, or that is stuck on one, points the `autopilot` entry in `~/.claude/settings.json` at the newest version, and changes nothing else in it.
 
 **Web addresses it contacts** (none while it is off):
@@ -358,6 +371,7 @@ It also changes which model and effort your own messages run on. That is the poi
 | `node bin/clean.js` | Lists your plugins, skills, agents and commands, reads `settings.json`, `~/.claude.json` (MCP servers), CLAUDE.md files and memory indexes for their size, and reads the last 30 days of chat logs for what was used and how big chats got. Nothing is sent anywhere | Only when you press **Clean**, **Turn off** or **Delete**, or type `/clean restore` |
 | `claude plugin uninstall` | Removes a plugin you chose to delete | Only when you press **Delete** |
 | `uv tool install graphifyy` (or `pipx install graphifyy`, or `python -m pip install --user graphifyy`: the first one your computer has) | Installs graphify | Only when you press **Install** for it |
+| `rundll32 url.dll,FileProtocolHandler claude://…` (Mac: `open`, Linux: `xdg-open`) | Shows the chat a notice is about, by the Claude app's own link to it | Only when you open a notice about another chat |
 | `graphify --version` | Checks whether graphify is installed | When you open ⚙ Settings |
 
 **Files it writes,** in an `autopilot/` folder beside the installed plugin, never sent anywhere:

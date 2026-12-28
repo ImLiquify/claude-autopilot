@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { HERO, iconName, isFix, newsHero, newsIcon, newsRow } from './news'
+import { HERO, NEWS_HIGH, fitNews, iconName, isFix, newsHero, newsIcon, newsRow } from './news'
 
 test('news: a change becomes a title and a sentence, and one without an opening is all title', () => {
   expect(newsRow('0.29.0: Swarms. When a job is big, Opus plans it.')).toEqual({ version: '0.29.0', title: 'Swarms', text: 'When a job is big, Opus plans it.' })
@@ -25,4 +25,17 @@ test('news: the picture names the version, plays once, and rests on it when moti
     expect(/\.(ic|pg|fl|nm|sb|tk)\{[^}]*infinite/.test(svg)).toBe(false)
   }
   expect(newsHero('<b>1.2')).toContain('>1.2</text>')
+})
+
+test('news: the card stays short enough for the band at every width, with smaller text where it has to', () => {
+  const long = { title: 'On a notice, Open and the cross now light up under your pointer too (a pill and a circle), and Open sits a little further from the cross', text: '' }
+  const short = { title: 'Swarms', text: 'When a job is big, Opus plans it, helpers do the parts side by side and the result is checked.' }
+  for (const rows of [[short], [long], [short, short, short, short], [long, long, long, long], [short, long, short, long]])
+    for (let cols = 40; cols <= 140; cols++) {
+      const fit = fitNews(cols, rows)
+      expect([cols, fit.height <= NEWS_HIGH, fit.count >= 1]).toEqual([cols, true, true])
+    }
+  expect([fitNews(140, [short, short]).head, fitNews(140, [short, short]).hero]).toEqual(['title', HERO.tall[0]])
+  expect([fitNews(71, [long, long, long]).head, fitNews(60, [long, long, long, long]).head]).toEqual(['title', 'heading'])
+  expect(fitNews(71, [long, long, long]).count).toBe(3)
 })
