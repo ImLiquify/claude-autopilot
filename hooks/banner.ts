@@ -325,18 +325,34 @@ export const MINI_DIVIDER = mini(1, '<line class="div" x1="0.5" y1="5" x2="0.5" 
 // Expand: a drawn chevron, because the ▴ letter sits below the middle of its line.
 export const MINI_EXPAND = mini(22, '<path d="M7 14l4-4 4 4" fill="none" stroke="#8a8780" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>')
 
-// The bell: how many other chats wait, on a badge. Put away, it has a line through it and still counts, in grey. `ring`, the newest notice, makes it
-// swing once: with another one its picture is a new one, and starts again. The bell is in the very middle of a square, so the circle that lights up
-// under the pointer sits evenly around it; the badge is on its shoulder, and the bell leaves a little room round it.
-export const BELL_W = 24
-const BELL = 'M6 15.6h12M7.7 15.6v-4.7a4.3 4.3 0 0 1 8.6 0v4.7M10.7 18.3a1.4 1.4 0 0 0 2.6 0'
+// The bell: how many other chats wait, on a red badge. Put away, it has a line through it and the badge stays, so the number is never missed. `ring`,
+// the newest notice, makes it swing once: with another one its picture is a new one, and starts again. The bell is in the very middle of a square, so
+// the circle that lights up under the pointer sits evenly around it; the badge stands off its shoulder, over the corner, and hides none of its shape.
+export const BELL_W = 28
+export const BELL_SEAT = 24 / 7.5 // columns it takes in the row: its circle reaches a little over that on every side, as the app's own buttons do
+const BELL = 'M8 17.6h12M9.7 17.6v-4.7a4.3 4.3 0 0 1 8.6 0v4.7M12.7 20.3a1.4 1.4 0 0 0 2.6 0'
+// The number on an icon's top-right corner, and the gap it cuts out of the icon.
+const badge = (count: number, fill: string) => {
+  const n = count > 9 ? '9+' : String(count), w = count > 9 ? 14 : 11, x = BELL_W - 0.5 - w
+  return {
+    mask: count ? `<mask id="m"><rect width="${BELL_W}" height="${BELL_W}" fill="#fff"/><rect x="${x - 1.2}" y="-0.7" width="${w + 2.4}" height="13.4" rx="6.7" fill="#000"/></mask>` : '',
+    pill: count ? `
+<rect x="${x}" y="0.5" width="${w}" height="11" rx="5.5" fill="${fill}"/><text class="num" x="${x + w / 2}" y="9.1" text-anchor="middle" font-size="8.5" font-weight="700" fill="#fff" ${FONT}>${n}</text>` : '',
+  }
+}
 export const bellPic = (count: number, hid = false, ring = ''): Pic => {
-  const n = count > 9 ? '9+' : String(count), w = count > 9 ? 15 : 11, x = BELL_W - 1.5 - w
-  return { width: BELL_W, height: BELL_W, source: `<svg xmlns="http://www.w3.org/2000/svg" width="${BELL_W}" height="${BELL_W}" viewBox="0 0 ${BELL_W} ${BELL_W}"><style>.bell{stroke:#6f6b62}.away{fill:#8a8780}@media (prefers-color-scheme: dark){.bell{stroke:#a8a49a}.away{fill:#6b6860}}
-.ring{transform-origin:12px 6px;animation:ring .9s ease-in-out .15s both}@keyframes ring{0%,100%{transform:rotate(0)}18%{transform:rotate(14deg)}38%{transform:rotate(-11deg)}58%{transform:rotate(7deg)}78%{transform:rotate(-3deg)}}
-@media (prefers-reduced-motion: reduce){.ring{animation:none}}</style>${count ? `<mask id="m"><rect width="${BELL_W}" height="${BELL_W}" fill="#fff"/><rect x="${x - 1.5}" y="0.5" width="${w + 3}" height="14" rx="7" fill="#000"/></mask>` : ''}
-<g${count ? ' mask="url(#m)"' : ''}><g${ring ? ` id="r-${esc(ring)}"` : ''} class="bell${ring ? ' ring' : ''}" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${BELL}"/>${hid ? '<path d="M5.6 5.6l12.8 13"/>' : ''}</g></g>${count ? `
-<rect class="${hid ? 'away' : 'on'}" x="${x}" y="2" width="${w}" height="11" rx="5.5"${hid ? '' : ' fill="#d2553a"'}/><text class="num" x="${x + w / 2}" y="10.6" text-anchor="middle" font-size="8.5" font-weight="700" fill="#fff" ${FONT}>${n}</text>` : ''}</svg>` }
+  const { mask, pill } = badge(count, hid ? '#7d7a73' : '#d2553a') // grey while the notices are put away
+  return { width: BELL_W, height: BELL_W, source: `<svg xmlns="http://www.w3.org/2000/svg" width="${BELL_W}" height="${BELL_W}" viewBox="0 0 ${BELL_W} ${BELL_W}"><style>.bell{stroke:#6f6b62}@media (prefers-color-scheme: dark){.bell{stroke:#a8a49a}}
+.ring{transform-origin:14px 8px;animation:ring .9s ease-in-out .15s both}@keyframes ring{0%,100%{transform:rotate(0)}18%{transform:rotate(14deg)}38%{transform:rotate(-11deg)}58%{transform:rotate(7deg)}78%{transform:rotate(-3deg)}}
+@media (prefers-reduced-motion: reduce){.ring{animation:none}}</style>${mask}
+<g${count ? ' mask="url(#m)"' : ''}><g${ring ? ` id="r-${esc(ring)}"` : ''} class="bell${ring ? ' ring' : ''}" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${BELL}"/>${hid ? '<path d="M7.6 7.6l12.8 13"/>' : ''}</g></g>${pill}</svg>` }
+}
+// The pencil beside it: how many chats hold an unsent message. Blue, as nobody is waiting; a disc behind it while its list is open.
+export const PENCIL_BLUE = '#3f78c9'
+export const pencilPic = (count: number, isOpen = false): Pic => {
+  const { mask, pill } = badge(count, PENCIL_BLUE)
+  return { width: BELL_W, height: BELL_W, source: `<svg xmlns="http://www.w3.org/2000/svg" width="${BELL_W}" height="${BELL_W}" viewBox="0 0 ${BELL_W} ${BELL_W}"><style>.pen{stroke:#6f6b62}@media (prefers-color-scheme: dark){.pen{stroke:#a8a49a}}</style>${mask}
+<g mask="url(#m)">${isOpen ? '<circle class="lit" cx="14" cy="14" r="14" fill="#8c8c8c" fill-opacity=".22"/>' : ''}<g class="pen" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8.4 20l.8-3.4 7.3-7.3a1.8 1.8 0 0 1 2.6 2.6l-7.3 7.3z"/><path d="M15.6 20h4.6"/></g></g>${pill}</svg>` }
 }
 
 // What the row has room for, from everything down to the crab with the 5-hour figure. It gives up the least useful thing first:

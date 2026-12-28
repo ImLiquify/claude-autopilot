@@ -2,6 +2,18 @@
 
 Each version's changes, newest first. Autopilot shows the lines under every version newer than yours when it tells you an update is out ("What's new"). Every version is also a [release](https://github.com/ImLiquify/claude-autopilot/releases) with one-click installers, so you can go back to any of them.
 
+## 0.36.0 (2026-12-28)
+- Unsent drafts. Type something in one chat, move to another, and a pencil appears beside the bell with a blue number: how many chats hold a message you have not sent.
+- Continue. Press the pencil for the list, with the first words of each draft. Continue takes you to that chat, where your text still stands.
+- Yours to keep. A draft cannot be removed from the list. It leaves by itself when you send or empty the message.
+- Notices stay. The drafts open above your notifications, and the bell and the pencil each work on their own.
+- Grey number. The number on the bell is grey while the notices are put away, and red while they show.
+
+## 0.35.3 (2026-12-28)
+- The cross. A notice you close now stays closed. Before, it could come back within seconds if the chat it was about was still open.
+- Clear all. It now shows for a single notice too, when you point at it.
+- Red number. The number on the bell stays red while the notices are put away, and it sits off the bell's corner instead of covering it.
+
 ## 0.35.2 (2026-12-28)
 - Press anywhere. A press on any part of a notice now opens that chat, and Open has its own pill behind it.
 - Fits your window. What's new now picks its text size to suit the width, so Continue stays in sight.

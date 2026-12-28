@@ -2,13 +2,13 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderChildren, RenderElement } from 'claude-code'
 
 import type { ApChat, ApClean, ApCleanItem, ApFamily, ApView } from '../types'
-import { BELL_W, bannerSvg, bellPic, CARD_H, CARD_W, chipOf, lockHint, meterOf, MINI_CRAB_H, MINI_DIVIDER, MINI_EXPAND, MINI_GAP, miniCrab, miniRow, routeLine, shownModel, SWITCH_H, SWITCH_W, switchSvg, tokenText, usageText } from './banner'
+import { BELL_SEAT, bannerSvg, bellPic, CARD_H, CARD_W, chipOf, lockHint, meterOf, MINI_CRAB_H, MINI_DIVIDER, MINI_EXPAND, MINI_GAP, miniCrab, miniRow, pencilPic, routeLine, shownModel, SWITCH_H, SWITCH_W, switchSvg, tokenText, usageText } from './banner'
 import * as L from './logic'
 import { ASK_H, ASK_W, askSvg, GLOW_MS, TOUR } from './tour'
 import { lift, NAV_ICON, NAV_SLIM, NAV_WIDE, navIcon, PILL_H, PILL_W, pillSvg, type Section, SECTIONS, sectionOf, SLIM_BELOW, TALL } from './panel'
 import { SCALE } from './size'
-import { ago, CHAT_LINK, type ChatNote, chatNotes, type Hidden, keepHidden, parseChats, SAYS } from './chats'
-import { GAP as CARD_GAP, heightOf, PAD, ROW, TINT } from './stack'
+import { ago, CHAT_LINK, type ChatNote, chatNotes, type ChatRow, DRAFT, DRAFT_KEPT, type Draft, draftNotes, firstWords, type Hidden, keepHidden, parseChats, SAYS } from './chats'
+import { GAP as CARD_GAP, heightOf, PAD, ROW, type StackItem, TINT } from './stack'
 import { HERO, fitNews, iconName, isFix, NEWS_ROWS, newsHero, newsIcon, newsRow } from './news'
 
 type $T = EngineInterface
@@ -254,15 +254,18 @@ const pollUsage = async ($: $T) => {
 let chatsAfter = 0 // the app has no such list here (yet): not asked again before this time
 let chatFails = 0
 let askingChats = false
-const HIDDEN = 'chatsHidden' // closed notices, for every chat
+const HIDDEN = 'chatsClosed' // closed notices, for every chat (up to 0.35.2 it was chatsHidden: a chat still on an old version would clear it)
+let closes = 0 // how often a notice was closed in this chat
+let isMoved = false // this chat got a new message: a notice about it that was closed elsewhere has had its time
 const TUCKED = 'chatsTucked' // the bell put them all away, for every chat
 const FOLD_MS = 900 // longer than the last card takes to leave
 // Every change goes through here. With nothing left to show, the stack moves out of sight first and is then taken out.
-const setTray = async ($: $T, change: Partial<Pick<ApView, 'chats' | 'chatsHid' | 'chatsOn'>>) => {
+const setTray = async ($: $T, change: Partial<Pick<ApView, 'chats' | 'chatsHid' | 'chatsOn' | 'drafts' | 'draftsOpen'>>) => {
   await update($, view, v => {
     const next = { ...v, ...change }
-    const tray: ApView['tray'] = next.chats?.length && !next.chatsHid ? 'up' : v.tray && 'down'
-    return tray === v.tray && next.chatsOn === v.chatsOn && next.chatsHid === v.chatsHid && same(next.chats, v.chats) ? v : { ...next, tray }
+    if (!next.drafts?.length) next.draftsOpen = undefined
+    const tray: ApView['tray'] = next.draftsOpen || (next.chats?.length && !next.chatsHid) ? 'up' : v.tray && 'down'
+    return tray === v.tray && next.chatsOn === v.chatsOn && next.chatsHid === v.chatsHid && !next.draftsOpen === !v.draftsOpen && same(next.chats, v.chats) && same(next.drafts, v.drafts) ? v : { ...next, tray }
   })
   if ((await read($, view)).tray === 'down') $.clock.after(FOLD_MS, () => void update($, view, v => (v.tray === 'down' ? { ...v, tray: undefined } : v)).catch(() => undefined))
 }
@@ -271,24 +274,72 @@ const setChats = ($: $T, chats: ChatNote[]) => setTray($, { chats: chats.length 
 const pressBell = async ($: $T) => {
   const v = await read($, view)
   if (!v.chats?.length) return void $.ui.toast('No other chat is waiting for you.')
-  await $.store.set(TUCKED, !v.chatsHid)
-  await setTray($, { chatsHid: !v.chatsHid })
+  const hid = !v.chatsHid
+  await $.store.set(TUCKED, hid)
+  await setTray($, { chatsHid: hid })
 }
+// ---------- Drafts. The app draws the line under the message box, and tells its hook whether the box holds text; what it holds is read from the box
+// itself, which answers only while this chat is on screen. So the first words are written down as they are typed, for the other chats to list.
+const DRAFT_MS = 1_500 // between two looks at the box while it holds text
+let hasDraft = false
+let draftKnown = false // the app has said so once: a chat that starts with an empty box drops what an earlier run of it wrote down
+let draftWas = '' // the words last written down
+let draftWatch: { cancel: () => void } | undefined
+let draftMisses = 0 // looks in a row that found no box: the chat is not on screen
+const ownDraft = async ($: $T) => { const id = await $.env.get('CLAUDE_CODE_HOST_SESSION_ID').catch(() => undefined); return id && /^local_[\w-]+$/.test(id) ? DRAFT + id : undefined }
+const lookAtDraft = async ($: $T) => {
+  const key = await ownDraft($)
+  if (!key) return stopDraft()
+  if (!hasDraft) { stopDraft(); draftWas = ''; return void await $.store.delete(key) } // sent, or emptied by hand
+  const text = firstWords((await $.prompt.read()).text)
+  if (!text) return void (++draftMisses > 2 && stopDraft())
+  draftMisses = 0
+  if (text === draftWas || (await isOff($)) || !(await isOn($, 'chats'))) return
+  const had = (await $.store.get(key)) as Draft | undefined
+  if (had?.text !== text) await $.store.set(key, { text, at: await $.clock.now() })
+  draftWas = text
+  if (!hasDraft) await $.store.delete(key) // sent while it was being written down
+}
+const stopDraft = () => { draftWatch?.cancel(); draftWatch = undefined }
+const onDraft = ($: $T, isDraft: boolean) => {
+  hasDraft = isDraft
+  draftMisses = 0
+  const look = () => void lookAtDraft($).catch(err => { stopDraft(); log($, `draft not noted: ${String((err as Error)?.message ?? err)}`) })
+  if (isDraft) draftWatch ??= $.clock.every(DRAFT_MS, look)
+  $.clock.after(300, look) // not from inside the drawing
+}
+const readDrafts = async ($: $T, rows: readonly ChatRow[], now: number) => {
+  const found: Record<string, Draft> = {}
+  for (const key of await $.store.keys()) {
+    if (!key.startsWith(DRAFT)) continue
+    const id = key.slice(DRAFT.length), d = (await $.store.get(key)) as Draft | undefined
+    if (!d) continue
+    if (now - d.at > DRAFT_KEPT && !rows.some(r => r.id === id)) await $.store.delete(key)
+    else found[id] = d
+  }
+  const drafts = draftNotes(rows, found)
+  return drafts.length ? drafts : undefined
+}
+const pressPencil = async ($: $T) => setTray($, { draftsOpen: !(await read($, view)).draftsOpen || undefined })
 const readChats = async ($: $T) => {
   const now = await $.clock.now()
   if (askingChats || now < chatsAfter) return
-  if (!(await isOn($, 'chats'))) return setTray($, { chats: undefined, chatsOn: undefined })
+  if (!(await isOn($, 'chats'))) return setTray($, { chats: undefined, chatsOn: undefined, drafts: undefined })
   askingChats = true
   try {
     const r = await Promise.race([$.mcp.call('ccd_session_mgmt', 'list_sessions', { limit: 200 }), $.clock.sleep(10_000).then(() => undefined)])
     if (r) chatFails = 0
     const rows = !r || r.isError ? undefined : parseChats(r.content.map(c => (c.type === 'text' ? String((c as { text?: unknown }).text ?? '') : '')).join(''))
     if (!rows) return
-    const had = ((await $.store.get(HIDDEN)) ?? {}) as Hidden, hidden = keepHidden(rows, had)
+    const before = closes, had = ((await $.store.get(HIDDEN)) ?? {}) as Hidden
+    if (closes !== before) return // one was closed meanwhile: what was read is old, and would bring it back
+    const hidden = keepHidden(rows, had, isMoved)
+    isMoved = false
     if (hidden !== had) await $.store.set(HIDDEN, hidden)
     if ((await read($, view)).off) return // switched off while the app was answering
-    const chats = chatNotes(rows, hidden, now)
-    await setTray($, { chats: chats.length ? chats : undefined, chatsOn: true, chatsHid: (await $.store.get(TUCKED)) === true })
+    const chats = chatNotes(rows, hidden, now), drafts = await readDrafts($, rows, now)
+    if (closes !== before) return
+    await setTray($, { chats: chats.length ? chats : undefined, chatsOn: true, chatsHid: (await $.store.get(TUCKED)) === true, drafts })
   } catch (err) {
     chatsAfter = now + L.appRetry(++chatFails)
     log($, `the app's list of chats is not available here: ${String((err as Error)?.message ?? err)}`)
@@ -299,12 +350,13 @@ const readChats = async ($: $T) => {
 const hideChats = async ($: $T, ids: readonly string[]) => {
   const chats = (await read($, view)).chats ?? [], gone = chats.filter(c => ids.includes(c.id))
   if (!gone.length) return
+  closes++
   await setChats($, chats.filter(c => !ids.includes(c.id)))
   await $.store.set(HIDDEN, { ...((await $.store.get(HIDDEN)) as Hidden | undefined), ...Object.fromEntries(gone.map(c => [c.id, { kind: c.kind, at: c.at }])) })
 }
 // The app opens a chat by its own link, handed to the system the way a click on it would be.
-const openChat = async ($: $T, id: string) => {
-  const chat = (await read($, view)).chats?.find(c => c.id === id)
+const openChat = async ($: $T, id: string, isDraft = false) => {
+  const v = await read($, view), chat = (isDraft ? v.drafts : v.chats)?.find(c => c.id === id)
   if (!chat) return
   try {
     if (!chat.link || !CHAT_LINK.test(chat.link)) throw new Error('it has no link')
@@ -312,7 +364,8 @@ const openChat = async ($: $T, id: string) => {
     const run = (...argv: string[]) => $.process.run(argv, { timeoutMs: 15_000 })
     const r = await (isWindows ? run('rundll32', 'url.dll,FileProtocolHandler', chat.link) : run('open', chat.link).catch(() => run('xdg-open', chat.link!)))
     if (r.exitCode !== 0) throw new Error(`exit code ${r.exitCode}`)
-    await hideChats($, [id])
+    if (isDraft) await setTray($, { draftsOpen: undefined }) // its draft stays listed until it is sent
+    else await hideChats($, [id])
   } catch (err) {
     log($, `chat not opened: ${String((err as Error)?.message ?? err)}`)
     $.ui.toast(`Autopilot could not open "${chat.title}". You can find it in the sidebar.`)
@@ -642,7 +695,7 @@ const PREFS = [
   ['ask', 'Ask before compacting', false, 'A card asks first, and you choose.', 'long'],
   ['stepup', 'Try harder when stuck', true, 'Moves up one step when a command keeps failing.', 'main'],
   ['warn', 'Warn before a usage limit', true, 'At 80% and 95% of your 5-hour or weekly limit.', 'help'],
-  ['chats', 'Tell me about other chats', true, 'A notice when one finishes or needs you.', 'help'],
+  ['chats', 'Tell me about other chats', true, 'When one finishes, needs you or holds a draft.', 'help'],
   ['updates', 'Tell me about updates', true, 'Checks once when a chat starts.', 'help'],
   ['log', 'Log why each model was picked', true, 'Kept on this computer only.', 'tools'],
 ] as const
@@ -998,7 +1051,7 @@ const goOff = async ($: $T, how: { allOff?: boolean; chatOff?: boolean }) => {
   if (busy) await recordTurn($, (await read($, view)).ctx, await $.clock.now()).catch(() => undefined) // the part of this turn that ran with it on
   busy = false
   const held = (await read($, view)).offer?.text
-  await update($, view, v => ({ ...v, ...how, off: true, lock: undefined, offer: undefined, swarm: undefined, chats: undefined, chatsOn: undefined, tray: undefined, settings: false, guide: undefined, news: undefined, glow: undefined, pose: 'idle' as const }))
+  await update($, view, v => ({ ...v, ...how, off: true, lock: undefined, offer: undefined, swarm: undefined, chats: undefined, chatsOn: undefined, drafts: undefined, draftsOpen: undefined, tray: undefined, settings: false, guide: undefined, news: undefined, glow: undefined, pose: 'idle' as const }))
   dropHelpers() // they finish on their own; nothing here waits for them any more
   if (held) await $.prompt.fill({ text: held }).catch(() => undefined) // a message waiting on "Shorten this chat?" goes back in the box
 }
@@ -1443,15 +1496,19 @@ const draw = async ($: $T, e: Site) => {
   // Notices about other chats, over the bar's box. The app draws one grey box round all a mod shows here, so while notices are up the page's own colour
   // is painted over it (it reaches 14 pixels above and below the mod's part and 12 beside it) and the bar gets a box like it of its own (`framed`). The desktop draws them as a stack that fans out (stack.tsx); the phone, as a plain card.
   // The band scrolls past 16 rows, so the fan holds as many cards as fit over the bar as it is now.
-  const chats = v.chats ?? []
+  const chats = v.chats ?? [], drafts = (inPanel && v.drafts) || []
   const chatWords = (c: ChatNote) => [c.where, ago(c.at, now)].filter(Boolean).join(' · ')
   const isUp = v.tray === 'up' && !v.prefsOpen // Settings opens: they go behind it, and come back after
   const stack = () => {
     const isWide = Number(e.props?.bodyColumns ?? 100) * 7.5 >= CARD_W * 2 + 8
     const barRows = v.barRows ?? (v.mini ? 1.6 : isWide ? 6.75 : 6.75 + CARD_H / 20) + (v.update || v.addonsAsk || v.offer || v.clean ? 4 : 0)
     const most = Math.max(2, Math.min(6, 2 + Math.floor((16 - barRows - heightOf(2, true)) / (ROW + CARD_GAP))))
-    const items = !isUp ? [] : chats.map(c => ({ id: c.id, title: c.title, says: SAYS[c.kind], about: chatWords(c), kind: c.kind, isNew: now - c.at < 60_000 }))
-    return <Box key="chats-box" flexDirection="column" marginTop={-1} marginX={-BESIDE}><ui.Client key="chats" module="./stack.tsx" width="100%" props={{ items, most, tuck: chats.length > 0 }} /></Box>
+    const notes: StackItem[] = isUp && !v.chatsHid ? chats.map(c => ({ id: c.id, title: c.title, says: SAYS[c.kind], about: chatWords(c), kind: c.kind, isNew: now - c.at < 60_000 })) : []
+    const typed: StackItem[] = isUp && v.draftsOpen ? drafts.map(d => ({ id: DRAFT + d.id, title: d.title, says: `“${d.text}”`, brief: `“${firstWords(d.text, 34)}”`, about: '', kind: 'draft' })) : []
+    // The notices stay at the bottom and the drafts stand over them. Short of room, the drafts that were asked for get it, after one notice.
+    const room = typed.length ? Math.max(1, most - typed.length) : notes.length
+    const items = [...notes.slice(0, room), ...typed, ...notes.slice(room)]
+    return <Box key="chats-box" flexDirection="column" marginTop={-1} marginX={-BESIDE}><ui.Client key="chats" module="./stack.tsx" width="100%" props={{ items, most, tuck: chats.length + drafts.length > 0, ...(v.draftsOpen && isUp && { spread: true }) }} /></Box>
   }
   const BESIDE = 1.6, AROUND = { position: 'absolute', top: -PAD, bottom: -PAD, left: -BESIDE, right: -BESIDE } as const
   const framed = (body: RenderElement) => {
@@ -1470,10 +1527,19 @@ const draw = async ($: $T, e: Site) => {
   // The bell in the bar: how many wait. A press puts the notices away or brings them back. It swings when one has just come.
   const bell = v.chatsOn && 'Svg' in ui && (() => {
     const label = !chats.length ? 'No other chat is waiting' : `${v.chatsHid ? 'Show' : 'Hide'} notifications (${chats.length} waiting)`
-    // A button round a Box takes the Box's size and round corners: on a 24 pixel square its highlight is a circle. The row stays one line tall.
+    // A button round a Box takes the Box's size and round corners: on the bell's square its highlight is a circle. The row stays one line tall.
     return (
-      <Box key="bell-seat" height={1} alignItems="center" flexShrink={0}>
+      <Box key="bell-seat" height={1} width={BELL_SEAT} alignItems="center" justifyContent="center" flexShrink={0}>
         <Button key="bell" label={label} plain onPress={() => pressBell($)}><Box key="bell-disc"><ui.Svg key="bell-pic" {...bellPic(chats.length, !!v.chatsHid && chats.length > 0, chats[0] && now - chats[0].at < 60_000 ? `${chats[0].id}-${chats[0].at}` : '')} alt={label} /></Box></Button>
+      </Box>
+    )
+  })()
+  // The pencil, left of the bell while another chat holds an unsent message: a press lists them over the bar.
+  const pencil = drafts.length > 0 && (() => {
+    const label = `${v.draftsOpen ? 'Hide' : 'Show'} your unsent drafts (${drafts.length})`
+    return (
+      <Box key="pencil-seat" height={1} width={BELL_SEAT} alignItems="center" justifyContent="center" flexShrink={0}>
+        <Button key="pencil" label={label} plain onPress={() => pressPencil($)}><Box key="pencil-disc"><ui.Svg key="pencil-pic" {...pencilPic(drafts.length, !!v.draftsOpen)} alt={label} /></Box></Button>
       </Box>
     )
   })()
@@ -1677,7 +1743,7 @@ const draw = async ($: $T, e: Site) => {
     const max = v.maxEffort ?? 'xhigh'
     const efforts = v.settings ? L.EFFORTS.map(m => <Button key={m} label={m === max ? `✓ ${effortName(m)}` : effortName(m)} plain dimColor={m !== max} onPress={setMax(m)} />) : []
     // In a small window the bell needs the room, so the row draws closer rather than wrap under the switch.
-    const isTight = !!bell && Number(e.props?.bodyColumns ?? 100) < 60
+    const isTight = !!bell && Number(e.props?.bodyColumns ?? 100) < (pencil ? 66 : 60)
     const gear = <Button key="gear" label={v.settings ? 'Done' : `${isTight ? 'Effort' : 'Max effort'}: ${effortName(max)}`} plain onPress={flip(!v.settings)} />
     // Minimize: only the crab and the session ring remain (plus notices and offers, which need an answer). Remembered across restarts.
     const setMini = (mini: boolean) => async () => {
@@ -1685,7 +1751,7 @@ const draw = async ($: $T, e: Site) => {
       await update($, view, x => ({ ...x, mini, settings: false, prefsOpen: false }))
     }
     if (v.mini && !v.off) {
-      const { title, parts } = miniRow(chipOf(v), meterOf('5-hour', v.five, now, v.usageDown), meterOf('Week', v.week, now, v.usageDown), tokenText(v.life), Number(e.props?.bodyColumns ?? 100) - (bell ? BELL_W / 7.5 + MINI_GAP : 0))
+      const { title, parts } = miniRow(chipOf(v), meterOf('5-hour', v.five, now, v.usageDown), meterOf('Week', v.week, now, v.usageDown), tokenText(v.life), Number(e.props?.bodyColumns ?? 100) - [bell, pencil].filter(Boolean).length * (BELL_SEAT + MINI_GAP))
       const says: Record<string, string> = { five: usageText('5-hour session', v.five, now, v.usageDown), week: usageText('Week', v.week, now, v.usageDown), life: tokenText(v.life) }
       return stage(
         <Box key="banner" flexDirection="column" gap={1}>{chatCard}{notice}{addonNotice}{offerCard}{cleanOut}
@@ -1698,6 +1764,7 @@ const draw = async ($: $T, e: Site) => {
             </Box>
             {title && <ui.Svg key="title" {...title} alt={chipOf(v).title} />}
             <Box key="rest" flexDirection="row" alignItems="center" justifyContent="flex-end" gap={MINI_GAP} flexGrow={1} flexShrink={1} minWidth={0}>
+              {pencil}
               {bell}
               {parts.flatMap(({ key, pic }, k) => [
                 ...(k ? [<ui.Svg key={`d-${key}`} {...MINI_DIVIDER} alt="│" />] : []),
@@ -1713,7 +1780,7 @@ const draw = async ($: $T, e: Site) => {
     const row = v.off ? <Box key="row" flexDirection="row">{power}</Box> : (
       <Box key="row" flexDirection="row" justifyContent="space-between" alignItems="center" flexWrap="wrap">
         {power}
-        <Box key="right" flexDirection="row" gap={isTight ? 0 : 2} alignItems="center" flexWrap="wrap">{[bell, ...efforts, gear, <Button key="mini" label="▾ Minimize" plain dimColor onPress={setMini(true)} />]}</Box>
+        <Box key="right" flexDirection="row" gap={isTight ? 0 : 2} alignItems="center" flexWrap="wrap">{[pencil, bell, ...efforts, gear, <Button key="mini" label="▾ Minimize" plain dimColor onPress={setMini(true)} />]}</Box>
       </Box>
     )
     // A native button's hover background is taller than its text line, so a gap keeps the card from covering it.
@@ -1864,6 +1931,7 @@ export const register: Register = on => {
       if (v.chatOff || (await $.store.get('off')) === true) return next(e)
       await goOn($)
     }
+    isMoved = true
     const { head, body: typed } = L.splitNotes(e.text)
     const isTyped = !e.command && !e.isMeta && ['composer', 'bridge', 'sdk', 'unclassified'].includes(e.origin.kind) && !!typed.trim() && !MACHINE.test(typed)
     // "?fable", "?on": answered here, with nothing sent to Claude. With more text after it, the lock is set and the rest goes on as the message.
@@ -2238,8 +2306,10 @@ export const register: Register = on => {
     }
     if (e.module.endsWith('stack.tsx')) {
       const { open, hide } = (e.data ?? {}) as { open?: unknown; hide?: unknown }
-      if (typeof open === 'string') await openChat($, open)
-      if (Array.isArray(hide)) await hideChats($, hide.map(String))
+      if (typeof open === 'string') await (open.startsWith(DRAFT) ? openChat($, open.slice(DRAFT.length), true) : openChat($, open))
+      if (Array.isArray(hide)) {
+        await hideChats($, hide.map(String))
+      }
       return {}
     }
     const press = e.module.endsWith('switch-hit.tsx') ? switchPresses.get(`${e.requestId}:${e.element}`) : undefined
@@ -2251,6 +2321,11 @@ export const register: Register = on => {
   // A press on the desktop renames the band's buttons from the next drawing on (see pressKey).
   on('ui.press', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.surface === 'desktop') pressGen += 1
+    return next(e)
+  })
+  on('ui.render', { component: 'PromptHint', surface: 'desktop' }, ($, e, next) => {
+    if (e.props.isDraft || hasDraft || !draftKnown) onDraft($, e.props.isDraft)
+    draftKnown = true
     return next(e)
   })
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => (e.props.hasSurvey ? next(e) : draw($, e)))

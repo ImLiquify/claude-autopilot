@@ -5,8 +5,8 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue" alt="License: MIT"/></a>
   <img src="https://img.shields.io/badge/Claude%20Code-plugin-d97757" alt="Claude Code plugin"/>
-  <img src="https://img.shields.io/badge/version-0.35.2-informational" alt="Version 0.35.2"/>
-  <img src="https://img.shields.io/badge/tests-1644%20passing-brightgreen" alt="1644 tests passing"/>
+  <img src="https://img.shields.io/badge/version-0.36.0-informational" alt="Version 0.36.0"/>
+  <img src="https://img.shields.io/badge/tests-1656%20passing-brightgreen" alt="1656 tests passing"/>
 </p>
 
 <p align="center">
@@ -233,7 +233,7 @@ The **?** beside the ⚙ plays a short tour: eight moving pictures, each with a 
 | Keep a log of why each model was picked (On) | `trace.json` keeps the last 300 entries: each decision, with the first 60 characters of the message, and what each finished message ran on, its steps and its cost | Nothing is logged |
 | Tell me when an update is out (On) | Checks GitHub once per chat | No check |
 | Warn me before I reach a usage limit (On) | A notice at 80% and at 95% of your 5-hour or weekly limit | No notice |
-| Tell me about other chats (On) | A card above the bar when another chat finishes, needs your answer or stops with an error. Desktop app only | No card |
+| Tell me about other chats (On) | A card above the bar when another chat finishes, needs your answer or stops with an error, and a pencil for messages you left unsent. Desktop app only | No card, no pencil |
 | Trim repeated lines in command output (Off) | When a command prints the same line many times, or a progress bar, Claude reads one copy and how many times it repeated. Unique lines and errors are always kept | Claude reads the full output |
 
 **Sizes**, each a row of choices. The line under each row shows the exact number:
@@ -268,9 +268,11 @@ When a chat starts, Autopilot compares its version with the one on GitHub. If Gi
 
 When you work in several chats at once, a card above the bar tells you when another one **finished**, **needs your answer** or **stopped with an error**, with its name, its project and how long ago. **Open** (or a click on the card) takes you to that chat; **✕** dismisses it in every chat until that chat moves on.
 
-With more than one, the newest is in front and the others peek out behind it. Point at the stack and they fan out into a list with **Clear all**; move away and they fold back. A chat that waits for you or stopped with an error stays until it moves on, however long ago that was; one that finished more than a day ago is left to the sidebar.
+With more than one, the newest is in front and the others peek out behind it. Point at the stack and they fan out into a list; move away and they fold back. **Clear all** shows above them, also when there is only one. A chat that waits for you or stopped with an error stays until it moves on, however long ago that was; one that finished more than a day ago is left to the sidebar.
 
-The **bell** on the bar counts the chats that are waiting. Press it and the notices slide away behind the bar, in every chat at once; press it again and they come back. While they are away the bell is crossed out and keeps counting.
+The **bell** on the bar counts the chats that are waiting. Press it and the notices slide away behind the bar, in every chat at once; press it again and they come back. While they are away the bell is crossed out and its number turns grey.
+
+A **pencil** stands beside the bell while another chat holds a message you typed but did not send; its blue number counts them. Press it for the list, with the first words of each. **Continue** takes you to that chat, where your text still stands. Your notifications stay where they are, under the drafts. A draft cannot be removed from here: it leaves the list when you send or empty the message. Text on the new-chat page is not counted, as there is no chat yet.
 
 This works in the Claude desktop app, which knows the state of your chats. It uses no tokens. Turn it off in ⚙ Settings, under **Alerts**: *Tell me about other chats*.
 
@@ -349,7 +351,7 @@ It also changes which model and effort your own messages run on. That is the poi
 
 **Changes to your chats:** shortening runs `/compact` on the chat and re-sends your message there. Autopilot runs `/clear` only if you chose *Compact + Clear*, and never starts another chat. With *Plugins only when asked* on, the list of other plugins' skills and agents Claude reads is shortened to their names; the plugins themselves are not changed.
 
-**What it reads from the Claude app:** the names and states of your other chats, every 5 seconds, for the notices about them. It stays on your computer; what is said in those chats is not read. Turn it off in ⚙ (*Tell me about other chats*).
+**What it reads from the Claude app:** the names and states of your other chats, every 5 seconds, for the notices about them. It stays on your computer; what is said in those chats is not read. While you type, each chat also writes down the first 80 characters of its own unsent message, so your other chats can list it; that stays on your computer too, and goes when the message is sent. Turn it off in ⚙ (*Tell me about other chats*).
 
 **Changes to your files:** pressing **Update** on a copy that an installer pinned to an older version, or that is stuck on one, points the `autopilot` entry in `~/.claude/settings.json` at the newest version, and changes nothing else in it.
 

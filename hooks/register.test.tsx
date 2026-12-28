@@ -21,6 +21,7 @@ async function boot($: Engine, on: On, w: Partial<World> = {}) {
     on('store.get', (_$, e) => ({ value: kv[e.key] }) as never)
     on('store.delete', (_$, e) => (delete kv[(e as { key: string }).key], { value: undefined }) as never)
     on('store.set', (_$, e) => ((kv[e.key] = e.value), { value: undefined }) as never)
+    on('store.keys', () => ({ value: Object.keys(kv) }) as never)
   }
   on('session.usage', () => ({ value: { startedAt: 0, context: { tokens: world.ctx, window: 200000 }, rateLimits: [] } }) as never)
   on('session.authorize', () => ({ value: { handle: 'h', kind: 'bearer' } }) as never)
@@ -2612,7 +2613,7 @@ test('other chats: Dismiss closes one in every chat, Open hands the app its link
   const ui = await desktop($)
   await ui.press({ key: 'hide-local_b', in: 'chats' } as never)
   await settle(ui)
-  expect([await inStack(ui), Object.keys(w.store!.chatsHidden as object)]).toEqual([['c'], ['local_b']])
+  expect([await inStack(ui), Object.keys(w.store!.chatsClosed as object)]).toEqual([['c'], ['local_b']])
   await ui.press({ key: 'open-local_c', in: 'chats' } as never)
   await settle(ui)
   expect([w.runs!.filter(r => r.includes('epitaxy')), await inStack(ui)]).toEqual([[`${w.runs!.find(r => r.includes('epitaxy'))!.split(' claude:')[0]} claude://claude.ai/epitaxy/local_c`], ['a']])
@@ -2625,6 +2626,35 @@ test('other chats: Dismiss closes one in every chat, Open hands the app its link
   await w.clock!.advance(5_000)
   await settle(ui)
   expect(await inStack(ui)).toEqual(['b']) // it went on and finished: a new notice
+  await ui.unmount()
+})
+
+test('other chats: one alone has Clear all under the pointer too', SLOW, async ($, on) => {
+  const w = await boot($, on, { chats: [other('a', 'needs_input', 30)] })
+  const ui = await desktop($)
+  const low = await settle(ui)
+  const words = async (text: string) => ((await ui.findAll({ type: 'Text', text, in: 'chats' } as never)) as unknown[]).length
+  expect(await words('1 chat')).toBe(0)
+  await ui.pointer({ type: 'enter', x: 5, y: 2, in: 'chats' } as never)
+  await ui.advance(150)
+  const high = await settle(ui)
+  expect([high > low, await words('1 chat')]).toEqual([true, 1])
+  await ui.press({ key: 'clear', in: 'chats' } as never)
+  await settle(ui)
+  await w.clock!.advance(6_000)
+  expect([Object.keys(w.store!.chatsClosed as object), await box(ui, 'chats-box')]).toEqual([['local_a'], undefined])
+  await ui.unmount()
+})
+
+test('other chats: a closed notice stays closed when the chat it is about reads the list, which leaves that chat out', SLOW, async ($, on) => {
+  const closed = { local_a: { kind: 'needs', at: NOON - 30_000 } }
+  const w = await boot($, on, { store: { chatsClosed: closed }, chats: [other('b', 'idle')] }) // this chat is a
+  const ui = await desktop($)
+  await w.clock!.advance(20_000)
+  expect(w.store!.chatsClosed).toEqual(closed)
+  w.chats = [other('a', 'needs_input', 30)] // what another chat is told
+  await w.clock!.advance(10_000)
+  expect(await box(ui, 'chats-box')).toBeUndefined()
   await ui.unmount()
 })
 
@@ -2733,6 +2763,105 @@ test('other chats: opening Settings sends the notices behind the bar, and Done b
   await settle(ui)
   expect([await where(ui), await inStack(ui)]).toEqual(['bar', ['a']])
   await ui.unmount()
+})
+
+// ---------- Unsent drafts in other chats
+const draft = (text: string, sec = 60, more: object = {}) => ({ text, at: NOON - sec * 1000, ...more })
+const cardKeys = async (ui: Bar) => (((await ui.drawn({ in: 'chats' } as never)) as unknown as Drawn).children as Drawn[]).map(c => String(c?.props?.key)).filter(k => /^(draft:)?local_/.test(k))
+
+test('drafts: the pencil shows only while another chat holds one, and its list opens in full, above the notices', SLOW, async ($, on) => {
+  const w = await boot($, on, { chats: [other('a', 'idle'), other('b', 'needs_input', 10), other('c', 'working')], store: { 'draft:local_a': draft('Make the lunch section smaller', 90), 'draft:local_c': draft('Also check the Downloads folder', 30), 'draft:local_gone': draft('x', 5) } })
+  const ui = await desktop($)
+  await settle(ui)
+  expect([await word(ui, 'pencil'), await word(ui, 'bell'), await cardKeys(ui)]).toEqual(['Show your unsent drafts (2)', 'Hide notifications (1 waiting)', ['local_b']]) // no notice comes up for a draft
+  await tap(ui, 'pencil')
+  await settle(ui)
+  const words = async (text: string) => ((await ui.findAll({ type: 'Text', text, in: 'chats' } as never)) as unknown[]).length
+  expect([await word(ui, 'pencil'), await word(ui, 'bell'), await cardKeys(ui)]).toEqual(['Hide your unsent drafts (2)', 'Hide notifications (1 waiting)', ['draft:local_a', 'draft:local_c', 'local_b']]) // fanned out without the pointer, the notice stays
+  expect([await words('1 chat · 2 drafts'), await words('Continue'), ((await ui.find({ key: 'clear', in: 'chats' } as never)) as any)?.props?.label, !!(await ui.find({ key: 'hide-draft:local_c', in: 'chats' } as never))]).toEqual([1, 2, 'Clear notifications', false])
+  await tap(ui, 'bell') // the bell puts the notices away and leaves the drafts
+  await settle(ui)
+  expect([await cardKeys(ui), w.store!.chatsTucked, await word(ui, 'pencil')]).toEqual([['draft:local_a', 'draft:local_c'], true, 'Hide your unsent drafts (2)'])
+  expect([await words('2 drafts'), !!(await ui.find({ key: 'clear', in: 'chats' } as never))]).toEqual([1, false])
+  await tap(ui, 'bell')
+  await tap(ui, 'pencil')
+  await settle(ui)
+  expect(await cardKeys(ui)).toEqual(['local_b'])
+  await tap(ui, 'mini')
+  expect(await word(ui, 'pencil')).toBe('Show your unsent drafts (2)')
+  delete w.store!['draft:local_a']
+  delete w.store!['draft:local_c']
+  await w.clock!.advance(5_000)
+  expect(await box(ui, 'pencil')).toBeUndefined()
+  await ui.unmount()
+})
+
+test('drafts: Continue opens the chat and keeps the draft listed, until it is sent', SLOW, async ($, on) => {
+  const w = await boot($, on, { chats: [other('a', 'idle'), other('c', 'idle')], store: { 'draft:local_a': draft('One', 90), 'draft:local_c': draft('Two', 30) } })
+  const ui = await desktop($)
+  await tap(ui, 'pencil')
+  await settle(ui)
+  await ui.press({ key: 'open-draft:local_c', in: 'chats' } as never)
+  await w.clock!.advance(6_000)
+  expect([w.runs!.filter(r => r.endsWith(' claude://claude.ai/epitaxy/local_c')).length, await box(ui, 'chats-box'), await word(ui, 'pencil')]).toEqual([1, undefined, 'Show your unsent drafts (2)'])
+  delete w.store!['draft:local_a']
+  delete w.store!['draft:local_c']
+  await w.clock!.advance(6_000)
+  expect([await box(ui, 'pencil'), await box(ui, 'chats-box')]).toEqual([undefined, undefined])
+  await ui.unmount()
+})
+
+test("drafts: a chat writes down its own first words while they stand in the box, and drops them once they are sent", async ($, on) => {
+  let typed = '', reads = 0
+  on('prompt.read', () => (reads++, { value: { text: typed, cursor: typed.length } }) as never)
+  on('env.get', (_$, e) => ({ value: (e as { name?: string }).name === 'CLAUDE_CODE_HOST_SESSION_ID' ? 'local_me' : undefined }) as never)
+  const w = await boot($, on, { chats: [other('a', 'idle')], store: { 'draft:local_me': draft('left by an earlier run') } })
+  const hint = async (isDraft: boolean) => { const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'PromptHint', props: { isDraft, isWorking: false, hint: '' } } as never); await w.clock!.advance(400); return ui }
+  const kept = () => w.store!['draft:local_me'] as { text: string; hid?: boolean } | undefined
+  let box1 = await hint(false)
+  expect(kept()).toBeUndefined()
+  await box1.unmount()
+  typed = 'Make the   lunch\nsection'
+  box1 = await hint(true)
+  expect(kept()!.text).toBe('Make the lunch section')
+  typed += ' smaller'
+  await w.clock!.advance(1_600)
+  expect(kept()!.text).toBe('Make the lunch section smaller')
+  w.store!['draft:local_me'] = { ...kept(), hid: true } // the cross in another chat: the same words do not list it again
+  await w.clock!.advance(5_000)
+  expect(kept()!.hid).toBe(true)
+  typed = '' // another chat is on screen: the box does not answer, and the draft stays
+  await w.clock!.advance(20_000)
+  const asked = reads
+  await w.clock!.advance(60_000)
+  expect([kept()!.text, reads]).toEqual(['Make the lunch section smaller', asked]) // and it is no longer asked
+  await box1.unmount()
+  box1 = await hint(false) // back in the chat, and sent
+  expect(kept()).toBeUndefined()
+  await box1.unmount()
+})
+
+test('drafts: none are written down with the setting off or without the Claude app', async ($, on) => {
+  let id: string | undefined = 'local_me'
+  on('prompt.read', () => ({ value: { text: 'Hello', cursor: 5 } }) as never)
+  on('env.get', () => ({ value: id }) as never)
+  const w = await boot($, on, { chats: [], store: { chats: 'off' } })
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'PromptHint', props: { isDraft: true, isWorking: false, hint: '' } } as never)
+  await w.clock!.advance(5_000)
+  delete w.store!.chats
+  id = undefined
+  await w.clock!.advance(5_000)
+  expect(Object.keys(w.store!).filter(k => k.startsWith('draft:'))).toEqual([])
+  await ui.unmount()
+})
+
+test('drafts: in a small window the pencil and the bell fit beside the shorter effort button', async ($, on) => {
+  await boot($, on, { chats: [other('a', 'idle')], store: { 'draft:local_a': draft('One') } })
+  for (const [columns, says] of [[64, 'Effort: Extra high'], [76, 'Max effort: Extra high']] as const) {
+    const ui = await desktop($, columns)
+    expect(await word(ui, 'gear')).toBe(says)
+    await ui.unmount()
+  }
 })
 
 test('other chats: the phone gets a plain card', SLOW, async ($, on) => {

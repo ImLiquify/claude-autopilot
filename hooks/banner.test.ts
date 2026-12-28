@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { bannerSvg, chipOf, lockHint, meterOf, MINI_CRAB_H, MINI_EXPAND, MINI_GAP, MINI_H, miniCrab, miniMeter, miniRow, miniTitle, miniTokens, routeLine, tokenText, usageText } from './banner'
+import { bannerSvg, bellPic, chipOf, lockHint, meterOf, MINI_CRAB_H, MINI_EXPAND, MINI_GAP, MINI_H, miniCrab, miniMeter, miniRow, miniTitle, miniTokens, PENCIL_BLUE, pencilPic, routeLine, tokenText, usageText } from './banner'
 
 test('the minimized row: every piece is the same height, with its size told and its text on one line', async () => {
   expect(miniCrab('work').source).toContain('class="tap"')
@@ -147,4 +147,16 @@ test("Autopilot staying on a model is not drawn as the person's lock; a locked m
 test('the line about tokens is never cut off, not even with a huge lifetime count in a long chat', () => {
   const m = { label: 'Week', pct: 1, sub: '' }
   expect(bannerSvg({ title: 'T', sub: '', locked: false }, m, m, tokenText(16_636_952_947, 248_000))[1]).toContain('Lifetime 16.6B tokens<')
+})
+
+test('the bell: its number is red while the notices show and grey while they are put away, and there is none without any', () => {
+  const red = (n: number, hid: boolean) => [bellPic(n, hid).source.includes('fill="#d2553a"'), bellPic(n, hid).source.includes(`>${n > 9 ? '9+' : n}<`)]
+  expect([red(3, false), red(3, true), red(12, true)]).toEqual([[true, true], [false, true], [false, true]])
+  expect(bellPic(3, true).source).toContain('fill="#7d7a73"')
+  expect(bellPic(0).source).not.toContain('<text')
+})
+
+test('the pencil: its number is blue, never the red of a chat that waits, and a disc stands behind it while its list is open', () => {
+  const { source } = pencilPic(2)
+  expect([source.includes(`fill="${PENCIL_BLUE}"`), source.includes('>2<'), source.includes('#d2553a'), source.includes('class="lit"'), pencilPic(2, true).source.includes('class="lit"')]).toEqual([true, true, false, false, true])
 })

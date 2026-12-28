@@ -38,7 +38,9 @@ export type ApView = {
   chats?: { id: string; title: string; where: string; kind: 'needs' | 'failed' | 'done'; at: number; link?: string }[] // other chats that finished or need the person, newest first
   chatsOn?: boolean // the app answers for the other chats: the bell is shown
   chatsHid?: boolean // the bell put the notices away, in every chat; it still counts them
-  tray?: 'up' | 'down' // the desktop's notices stand over the bar, or are on their way out; absent: nothing there
+  drafts?: { id: string; title: string; text: string; at: number; link?: string }[] // other chats with an unsent message, newest first: the pencil is shown
+  draftsOpen?: boolean // the pencil's list stands over the bar, above the notices (this chat only)
+  tray?: 'up' | 'down' // the desktop's notices or drafts stand over the bar, or are on their way out; absent: nothing there
   usageDown?: boolean // usage reads keep failing: old figures show as unavailable
   update?: string // a newer version on GitHub, shown as a notice with an Update button
   notes?: string[] // what changed since this copy's version, from GitHub's CHANGELOG.md

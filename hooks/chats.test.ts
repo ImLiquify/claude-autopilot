@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
-import { ago, chatNotes, keepHidden, parseChats, RECENT_MS } from './chats'
-import { FOOT, FRONT, HEAD, heightOf, PEEK } from './stack'
+import { ago, chatNotes, draftNotes, firstWords, keepHidden, parseChats, RECENT_MS } from './chats'
+import { CLEAR, FOOT, FRONT, HEAD, heightOf, PEEK } from './stack'
 
 const NOW = Date.parse('2026-12-26T12:00:00Z')
 const row = (id: string, state?: string, min = 1, more: object = {}) => ({ sessionId: `local_${id}`, title: `Chat ${id}`, cwd: `C:\\Work\\${id}`, state, lastActivityAt: new Date(NOW - min * 60_000).toISOString(), group: null, link: `claude://claude.ai/epitaxy/local_${id}`, ...more })
@@ -34,10 +34,23 @@ test('a closed notice stays closed until its chat has moved on', () => {
   expect(chatNotes(again, closed, NOW).map(c => c.id)).toEqual(['local_a'])
   expect(keepHidden(again, closed)).toEqual({}) // b works again: its next question is a new notice
 })
+test('a chat never sees itself in the list, so it keeps a notice about it that was closed elsewhere until it gets a new message', () => {
+  const closed = { local_a: { kind: 'needs' as const, at: 1 } }, asA = list(row('b', 'idle')) // what chat a is told
+  expect([keepHidden(asA, closed) === closed, keepHidden([], closed) === closed, keepHidden(asA, closed, true)]).toEqual([true, true, {}])
+})
+test('a draft shows its first words on one line, cut between two words', () => {
+  expect([firstWords('  Make the\n\nlunch  section '), firstWords('Make the lunch section smaller, and add a map', 34), firstWords('x'.repeat(90), 10), firstWords(' \n ')]).toEqual(['Make the lunch section', 'Make the lunch section smaller…', 'xxxxxxxxxx…', ''])
+  expect(firstWords(`${'x'.repeat(9)}😀 more`, 10)).toBe('xxxxxxxxx…') // never half a letter
+})
+test('drafts of the listed chats, newest first, also one an earlier build had taken off the list', () => {
+  const rows = list(row('a', 'idle'), row('b', 'working'), row('c', 'unread'), row('d'))
+  const notes = draftNotes(rows, { local_a: { text: 'One', at: 1 }, local_c: { text: 'Two', at: 2 }, local_d: { text: 'Three', at: 3 }, local_gone: { text: 'Four', at: 4 } })
+  expect(notes.slice(1)).toEqual([{ id: 'local_c', title: 'Chat c', text: 'Two', at: 2, link: 'claude://claude.ai/epitaxy/local_c' }, { id: 'local_a', title: 'Chat a', text: 'One', at: 1, link: 'claude://claude.ai/epitaxy/local_a' }])
+})
 test('times read in plain words', () => {
   expect([ago(NOW - 5_000, NOW), ago(NOW - 60_000, NOW), ago(NOW - 59 * 60_000, NOW), ago(NOW - 150 * 60_000, NOW), ago(NOW - 25 * 3_600_000, NOW), ago(NOW - 150 * 3_600_000, NOW)]).toEqual(['just now', '1 min ago', '59 min ago', '2h ago', '1 day ago', '6 days ago'])
 })
 test('folded, the stack is one card and at most two edges tall', () => {
   expect([0, 1, 2, 3, 9].map(n => heightOf(n, false))).toEqual([0, 1, 2, 3, 3].map(n => (n ? FOOT + FRONT - HEAD + PEEK * (n - 1) : 0)))
-  expect(heightOf(1, true)).toBe(heightOf(1, false)) // one alone has nothing to fan out
+  expect(heightOf(1, true)).toBe(heightOf(1, false) + CLEAR) // one alone only makes room for Clear all
 })
