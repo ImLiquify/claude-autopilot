@@ -46,6 +46,9 @@ export type ApView = {
   notes?: string[] // what changed since this copy's version, from GitHub's CHANGELOG.md
   notesOpen?: boolean // the update notice's "What's new" list is expanded
   updating?: boolean
+  updateStep?: string // what the update is doing right now, on its card
+  updateReady?: boolean // it is installed; a restart is left
+  updateFailed?: 'offline' | 'other' // it did not work: the card offers Try again
   why?: string // Settings: the /why text, shown inline while open
   addons?: Record<string, boolean> // add-ons by other authors: installed or not
   addonBusy?: string // the add-on being installed right now

@@ -1,0 +1,28 @@
+# Updates an old Autopilot to the newest for real, on a Mac and on Windows, with and without git (see ../update-check/run.sh).
+name: Update check
+on:
+  push:
+    paths: ['hooks/update.ts', 'install/**', '.github/update-check/**', '.github/workflows/update-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  update:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get Claude Code (Mac)
+        if: runner.os == 'macOS'
+        run: curl -fsSL https://claude.ai/install.sh | bash
+      - name: Get Claude Code (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: irm https://claude.ai/install.ps1 | iex
+      - name: Update an old copy
+        shell: bash
+        run: bash .github/update-check/run.sh "$HOME/.local/bin/claude$([ "$RUNNER_OS" = Windows ] && echo .exe)"

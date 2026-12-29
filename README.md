@@ -5,8 +5,8 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue" alt="License: MIT"/></a>
   <img src="https://img.shields.io/badge/Claude%20Code-plugin-d97757" alt="Claude Code plugin"/>
-  <img src="https://img.shields.io/badge/version-0.36.0-informational" alt="Version 0.36.0"/>
-  <img src="https://img.shields.io/badge/tests-1656%20passing-brightgreen" alt="1656 tests passing"/>
+  <img src="https://img.shields.io/badge/version-0.36.1-informational" alt="Version 0.36.1"/>
+  <img src="https://img.shields.io/badge/tests-1667%20passing-brightgreen" alt="1667 tests passing"/>
 </p>
 
 <p align="center">
@@ -61,7 +61,7 @@ Open a new chat. The bar appears above the prompt and routing is on. There is no
 
 Running the install commands again does **not** update an older copy: Claude Code says it is already installed and leaves the old version. This includes copies installed from an `.md` file. Use one of these instead, then restart Claude. Each takes you straight to the newest version, whichever one you have now:
 
-- **In the app:** press **Update** on the *Autopilot … is out* notice above the bar.
+- **In the app:** press **Update** on the *Autopilot … is out* notice above the bar. It downloads and installs by itself in a few seconds, then asks you to restart Claude. It needs no terminal, no `claude` command and no git. (In versions before 0.36.1 the button could fail on a Mac that only has the Claude app; use the installer below once, and it works from then on.)
 - **Any version, any install method (also a copy an installer pinned to one version):** download the newest installer and run it. These links always give the newest version: [Windows](https://github.com/ImLiquify/claude-autopilot/releases/latest/download/Install-Autopilot.cmd) (double-click it), [Mac or Linux](https://github.com/ImLiquify/claude-autopilot/releases/latest/download/install-autopilot.sh) (run `bash install-autopilot.sh`), or [a file for Claude](https://github.com/ImLiquify/claude-autopilot/releases/latest/download/INSTALL-WITH-CLAUDE.md) (drop it into a Claude Code chat and say **"install this"**).
 - **From a terminal**, if you installed with the commands above:
 
@@ -270,7 +270,7 @@ When you work in several chats at once, a card above the bar tells you when anot
 
 With more than one, the newest is in front and the others peek out behind it. Point at the stack and they fan out into a list; move away and they fold back. **Clear all** shows above them, also when there is only one. A chat that waits for you or stopped with an error stays until it moves on, however long ago that was; one that finished more than a day ago is left to the sidebar.
 
-The **bell** on the bar counts the chats that are waiting. Press it and the notices slide away behind the bar, in every chat at once; press it again and they come back. While they are away the bell is crossed out and its number turns grey.
+The **bell** on the bar counts the chats that are waiting. Press it and the notices slide away behind the bar, in every chat at once; press it again and they come back. While they are away the bell is crossed out and its number turns grey. It works with nothing waiting too: a crossed-out bell keeps new notices away and only counts them.
 
 A **pencil** stands beside the bell while another chat holds a message you typed but did not send; its blue number counts them. Press it for the list, with the first words of each. **Continue** takes you to that chat, where your text still stands. Your notifications stay where they are, under the drafts. A draft cannot be removed from here: it leaves the list when you send or empty the message. Text on the new-chat page is not counted, as there is no chat yet.
 

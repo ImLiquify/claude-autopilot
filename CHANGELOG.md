@@ -2,6 +2,12 @@
 
 Each version's changes, newest first. Autopilot shows the lines under every version newer than yours when it tells you an update is out ("What's new"). Every version is also a [release](https://github.com/ImLiquify/claude-autopilot/releases) with one-click installers, so you can go back to any of them.
 
+## 0.36.1 (2026-12-29)
+- Update just works. Press it, wait a few seconds, restart Claude. It no longer needs a terminal, the claude command or git, so it also works on a Mac that only has the Claude app.
+- You see how it goes. The notice itself says Downloading, Installing, and then that the new version is ready. If you are offline it says so, with Try again in the same place, and the version you have keeps working.
+- The installers need only the Claude app too, on Windows and on Mac.
+- The bell always works. You can turn notifications off and on with nothing waiting. While they are off, new ones are only counted on the bell.
+
 ## 0.36.0 (2026-12-28)
 - Unsent drafts. Type something in one chat, move to another, and a pencil appears beside the bell with a blue number: how many chats hold a message you have not sent.
 - Continue. Press the pencil for the list, with the first words of each draft. Continue takes you to that chat, where your text still stands.

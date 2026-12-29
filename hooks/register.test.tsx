@@ -1844,7 +1844,21 @@ test('Update that leaves the old version in place (a pin it cannot change) is no
   await w.clock!.advance(10)
   await ui.press({ key: await keyOf(ui, 'do-update') } as never)
   expect(w.graphRuns.some(r => r.startsWith('claude plugin update autopilot@autopilot'))).toBe(true)
-  expect(await ui.find({ type: 'Button', key: await keyOf(ui, 'do-update') } as never)).toBeDefined()
+  expect(((await ui.find({ type: 'Button', key: await keyOf(ui, 'do-update') } as never)) as unknown as { props: { label: string } }).props.label).toBe('Try again')
+  expect(await ui.find({ type: 'Text', text: /did not install\. The version you have still works/ } as never)).toBeDefined()
+  expect((w.toasts ?? []).some(t => /update|terminal/i.test(t))).toBe(false) // the card says it, not a toast
+  await ui.unmount()
+})
+
+test('Update that worked says so on the card and asks for a restart; OK puts it away', async ($, on) => {
+  const w = await boot($, on, { store: {}, remote: '0.40.0' })
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
+  await w.clock!.advance(10)
+  await ui.press({ key: await keyOf(ui, 'do-update') } as never)
+  expect(await ui.find({ type: 'Text', text: /0\.40\.0 is installed\. Quit and reopen Claude/ } as never)).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: await keyOf(ui, 'later') } as never)).toBeUndefined()
+  await ui.press({ key: await keyOf(ui, 'update-ok') } as never)
+  expect(await ui.find({ type: 'Text', text: /0\.40\.0/ } as never)).toBeUndefined()
   await ui.unmount()
 })
 
@@ -1853,7 +1867,8 @@ test('Update works where the claude command is not on PATH: the program this cha
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', ...BAND })
   await w.clock!.advance(10)
   await ui.press({ key: await keyOf(ui, 'do-update') } as never)
-  expect(w.graphRuns.map(r => r.split(' @ ')[0])).toEqual(['C:\\Apps\\Claude\\claude.exe plugin marketplace update autopilot', 'C:\\Apps\\Claude\\claude.exe plugin update autopilot@autopilot'])
+  expect(w.graphRuns.map(r => r.split(' @ ')[0]).filter(r => !r.includes('plugin list'))).toEqual(['C:\\Apps\\Claude\\claude.exe plugin marketplace update autopilot', 'C:\\Apps\\Claude\\claude.exe plugin update autopilot@autopilot'])
+  expect(w.graphRuns.every(r => r.startsWith('C:\\Apps\\Claude\\claude.exe '))).toBe(true)
   expect(await ui.find({ type: 'Button', key: await keyOf(ui, 'do-update') } as never)).toBeUndefined()
   await ui.unmount()
 })
@@ -2724,7 +2739,29 @@ test('other chats: the bell counts them, puts them away behind the bar in every 
   expect(await framed()).toEqual([false, false, false])
   w.chats = []
   await w.clock!.advance(5_000)
-  expect(await says()).toBe('No other chat is waiting')
+  expect(await says()).toBe('Turn notifications on (none waiting)')
+  await ui.unmount()
+})
+
+test('other chats: with none waiting the bell still turns the notices off and on, for the ones to come', SLOW, async ($, on) => {
+  const w = await boot($, on, { chats: [] })
+  const ui = await desktop($)
+  const crossed = async () => ((await ui.findAll({ type: 'Svg' } as never)) as { props: { source?: string } }[]).some(x => x.props.source?.includes('M7.6 7.6l12.8 13'))
+  const now = async () => [await word(ui, 'bell'), await crossed(), !!(await box(ui, 'chats-box'))] // what it says, crossed out, notices up
+  for (const mini of [false, true]) {
+    if (mini) await tap(ui, 'mini')
+    expect(await now()).toEqual(['Turn notifications off (none waiting)', false, false])
+    await tap(ui, 'bell')
+    expect([...(await now()), w.store!.chatsTucked]).toEqual(['Turn notifications on (none waiting)', true, false, true])
+    await w.clock!.advance(6_000)
+    expect(await now()).toEqual(['Turn notifications on (none waiting)', true, false]) // it stays off
+    if (!mini) await tap(ui, 'bell')
+  }
+  w.chats = [other('a', 'unread', 0)] // one comes while they are off: counted, not shown
+  await w.clock!.advance(6_000)
+  expect(await now()).toEqual(['Show notifications (1 waiting)', true, false])
+  await tap(ui, 'bell')
+  expect(await now()).toEqual(['Hide notifications (1 waiting)', false, true])
   await ui.unmount()
 })
 

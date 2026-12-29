@@ -9,6 +9,7 @@ import { lift, NAV_ICON, NAV_SLIM, NAV_WIDE, navIcon, PILL_H, PILL_W, pillSvg, t
 import { SCALE } from './size'
 import { ago, CHAT_LINK, type ChatNote, chatNotes, type ChatRow, DRAFT, DRAFT_KEPT, type Draft, draftNotes, firstWords, type Hidden, keepHidden, parseChats, SAYS } from './chats'
 import { GAP as CARD_GAP, heightOf, PAD, ROW, type StackItem, TINT } from './stack'
+import { claudeCli as cliOf, type Host, installNewest, recordsDir } from './update'
 import { HERO, fitNews, iconName, isFix, NEWS_ROWS, newsHero, newsIcon, newsRow } from './news'
 
 type $T = EngineInterface
@@ -136,7 +137,7 @@ let shrinks = 0
 let shortenQueue: Promise<unknown> = Promise.resolve()
 const oneAtATime = <T,>(f: () => Promise<T>): Promise<T> => { const r = shortenQueue.then(f, f); shortenQueue = r.catch(() => undefined); return r }
 
-const apFile = ($: $T, name: string) => `${$.plugin.root.replace(/[\\/]+[^\\/]+[\\/]*$/, '')}/autopilot/${name}` // beside the plugin's versions, shared by every chat
+const apFile = ($: $T, name: string) => `${recordsDir($.plugin.root)}/${name}` // beside the plugin's versions, shared by every chat
 const log = ($: $T, text: string) => $.ui.log(`autopilot: ${text}`, { to: 'debug' })
 // Sends a message as the user. If the app refuses it, the text goes back in the box, so nothing typed is lost.
 const send = async ($: $T, text: string) => {
@@ -270,11 +271,9 @@ const setTray = async ($: $T, change: Partial<Pick<ApView, 'chats' | 'chatsHid' 
   if ((await read($, view)).tray === 'down') $.clock.after(FOLD_MS, () => void update($, view, v => (v.tray === 'down' ? { ...v, tray: undefined } : v)).catch(() => undefined))
 }
 const setChats = ($: $T, chats: ChatNote[]) => setTray($, { chats: chats.length ? chats : undefined })
-// The bell: puts the notices away, or brings them back, in every chat. With none waiting it says so.
+// The bell: puts the notices away, or brings them back, in every chat. With none waiting it does the same for the ones to come.
 const pressBell = async ($: $T) => {
-  const v = await read($, view)
-  if (!v.chats?.length) return void $.ui.toast('No other chat is waiting for you.')
-  const hid = !v.chatsHid
+  const hid = !(await read($, view)).chatsHid
   await $.store.set(TUCKED, hid)
   await setTray($, { chatsHid: hid })
 }
@@ -833,55 +832,31 @@ const checkUpdate = async ($: $T) => {
   const notes = log?.ok ? L.changesSince(log.text, mine) : []
   await update($, view, v => ({ ...v, update: latest, notes }))
 }
-// `claude <args>`. The desktop app does not need `claude` on PATH, and someone who only has the app may not have it there: then the
-// very program this chat runs in does the job. It is the parent of any command it starts.
-const claudeCli = async ($: $T, ...args: string[]) => {
-  const init = { timeoutMs: 120_000 }
-  const run = (exe: string) => $.process.run([exe, ...args], init)
-  try {
-    return await run('claude')
-  } catch (err) {
-    if (!/ENOENT|not found/i.test(String((err as Error)?.message ?? err))) throw err
-    const home = claudeHome($).replace(/[\\/]\.claude$/, '')
-    const parent = /^[A-Za-z]:/.test(home)
-      ? ['powershell', '-NoProfile', '-Command', '(Get-Process -Id (Get-CimInstance Win32_Process -Filter "ProcessId=$PID").ParentProcessId).Path']
-      : ['sh', '-c', 'readlink "/proc/$PPID/exe" 2>/dev/null || ps -o comm= -p "$PPID"']
-    const own = (await $.process.run(parent, { timeoutMs: 30_000 }).catch(() => undefined))?.stdout.trim() ?? ''
-    if (/[\\/]claude(\.exe)?$/i.test(own)) return run(own)
-    return run(`${home}/.local/bin/claude`).catch(() => run(`${home}/.local/bin/claude.exe`))
-  }
-}
-// The README installs it as autopilot@autopilot; the new version loads when Claude restarts.
-// Update means the newest version, whatever the copy: one pinned to an older release (by the installers) is unpinned first, and one that
-// stays put or fails is pointed at GitHub again and updated once more.
+// What the updater may use of this computer.
+const hostOf = async ($: $T): Promise<Host> => ({
+  home: claudeHome($).replace(/[\\/]\.claude$/, ''),
+  cfg: (await $.env.get('CLAUDE_CONFIG_DIR').catch(() => undefined)) || claudeHome($),
+  run: (argv, init) => $.process.run(argv, init),
+  read: path => $.fs.read(path),
+  write: (path, text) => $.fs.write(path, text),
+  remove: path => $.fs.remove(path),
+})
+const claudeCli = async ($: $T, ...args: string[]) => cliOf(await hostOf($), ...args)
+// The press on Update. The card itself says how it goes and how it ended, as a phone would: a toast is gone before it is read.
 const runUpdate = async ($: $T) => {
-  const version = (await read($, view)).update
-  await update($, view, x => ({ ...x, updating: true }))
+  const v = await read($, view)
+  const version = v.update
+  if (!version || v.updating) return
+  await update($, view, x => ({ ...x, updating: true, updateStep: 'Downloading…', updateFailed: undefined }))
   try {
-    const file = `${claudeHome($)}/settings.json`
-    const settings = String((await $.fs.read(file).catch(() => '')) ?? '')
-    const relink = async () => {
-      const free = L.pinSource(settings)
-      if (free !== settings) await $.fs.write(file, free)
-      const m = await claudeCli($, 'plugin', 'marketplace', 'add', L.AP_REPO)
-      if (m.exitCode !== 0 && free !== settings) await $.fs.write(file, settings) // nothing changed: the copy you have stays as it was
-      return m
-    }
-    const install = async (m: { exitCode: number; stdout: string; stderr: string }) => (m.exitCode === 0 ? claudeCli($, 'plugin', 'update', 'autopilot@autopilot') : m)
-    // A copy that can't move reports success while staying put: that is no update.
-    const stuck = (r: { stdout: string; stderr: string }) => /already at the latest/i.test(`${r.stdout}${r.stderr}`)
-    const pinned = L.pinnedTag(settings) !== undefined
-    let u = await install(pinned ? await relink() : await claudeCli($, 'plugin', 'marketplace', 'update', 'autopilot'))
-    if (!pinned && (u.exitCode !== 0 || stuck(u))) u = await install(await relink())
-    if (u.exitCode !== 0) throw new Error((u.stderr || u.stdout).slice(0, 200))
-    if (stuck(u)) throw new Error('still on the old version')
-    await update($, view, x => ({ ...x, update: undefined }))
-    $.ui.toast(`Autopilot ${version} is installed. Restart Claude to start using it.`)
+    await installNewest(await hostOf($), version, label => update($, view, x => ({ ...x, updateStep: label })))
+    await update($, view, x => ({ ...x, updateReady: true, notesOpen: false }))
   } catch (err) {
-    log($, `update failed: ${String((err as Error)?.message ?? err)}`)
-    $.ui.toast(`Autopilot could not update itself. Get INSTALL-WITH-CLAUDE.md from github.com/${L.AP_REPO} (the install folder), drop it into a chat and say "install this", then restart Claude. Your settings are kept.`)
+    const why = String((err as Error)?.message ?? err)
+    log($, `update failed: ${why}`)
+    await update($, view, x => ({ ...x, updateFailed: why.startsWith('offline: ') ? 'offline' as const : 'other' as const }))
   } finally {
-    await update($, view, x => ({ ...x, updating: false }))
+    await update($, view, x => ({ ...x, updating: false, updateStep: undefined }))
   }
 }
 
@@ -1526,11 +1501,11 @@ const draw = async ($: $T, e: Site) => {
   }
   // The bell in the bar: how many wait. A press puts the notices away or brings them back. It swings when one has just come.
   const bell = v.chatsOn && 'Svg' in ui && (() => {
-    const label = !chats.length ? 'No other chat is waiting' : `${v.chatsHid ? 'Show' : 'Hide'} notifications (${chats.length} waiting)`
+    const label = !chats.length ? `Turn notifications ${v.chatsHid ? 'on' : 'off'} (none waiting)` : `${v.chatsHid ? 'Show' : 'Hide'} notifications (${chats.length} waiting)`
     // A button round a Box takes the Box's size and round corners: on the bell's square its highlight is a circle. The row stays one line tall.
     return (
       <Box key="bell-seat" height={1} width={BELL_SEAT} alignItems="center" justifyContent="center" flexShrink={0}>
-        <Button key="bell" label={label} plain onPress={() => pressBell($)}><Box key="bell-disc"><ui.Svg key="bell-pic" {...bellPic(chats.length, !!v.chatsHid && chats.length > 0, chats[0] && now - chats[0].at < 60_000 ? `${chats[0].id}-${chats[0].at}` : '')} alt={label} /></Box></Button>
+        <Button key="bell" label={label} plain onPress={() => pressBell($)}><Box key="bell-disc"><ui.Svg key="bell-pic" {...bellPic(chats.length, !!v.chatsHid, chats[0] && now - chats[0].at < 60_000 ? `${chats[0].id}-${chats[0].at}` : '')} alt={label} /></Box></Button>
       </Box>
     )
   })()
@@ -1689,18 +1664,28 @@ const draw = async ($: $T, e: Site) => {
       </Box>
     </Box>
   )
-  // A newer version on GitHub: one line with What's new (its changelog), Update (installs it, then asks for a restart) and Later (hides it for this chat).
+  // A newer version on GitHub: one line with What's new (its changelog), Update and Later (hides it for this chat). The same card then says
+  // how the update goes, that it is ready, or that it did not work, with Try again in the same place.
   const notes = v.notes ?? []
+  const hideUpdate = () => update($, view, x => ({ ...x, update: undefined, updateReady: undefined, updateFailed: undefined }))
+  const says = v.updateReady ? `Autopilot ${v.update} is installed. Quit and reopen Claude to use it.`
+    : v.updating ? `Updating to Autopilot ${v.update}. You can keep working.`
+    : v.updateFailed === 'offline' ? `Autopilot ${v.update} could not be downloaded. Check your internet connection.`
+    : v.updateFailed ? `Autopilot ${v.update} did not install. The version you have still works.`
+    : `Autopilot ${v.update} is out.`
   const notice = v.update && (
     <Box key="update" flexDirection="column" gap={1} borderStyle="round" borderDimColor paddingX="md" paddingY="sm">
-      <Box key="row" flexDirection="row" justifyContent="space-between" alignItems="center">
-        <Text key="text">{`Autopilot ${v.update} is out.`}</Text>
-        <Box key="buttons" flexDirection="row" gap={2} alignItems="center">
-          {notes.length > 0 && <Button key="whats-new" label={v.notesOpen ? 'Hide changes' : "What's new"} plain dimColor onPress={() => update($, view, x => ({ ...x, notesOpen: !x.notesOpen }))} />}
-          <Button key="do-update" label={v.updating ? 'Updating…' : 'Update'} plain onPress={async () => { if (!v.updating) await runUpdate($) }} />
-          <Button key="later" label="Later" plain dimColor onPress={() => update($, view, x => ({ ...x, update: undefined }))} />
+      <Box key="row" flexDirection="row" gap={2} justifyContent="space-between" alignItems="center">
+        <Text key="text">{says}</Text>
+        <Box key="buttons" flexDirection="row" gap={2} alignItems="center" flexShrink={0}>
+          {notes.length > 0 && !v.updating && !v.updateReady && !v.updateFailed && <Button key="whats-new" label={v.notesOpen ? 'Hide changes' : "What's new"} plain dimColor onPress={() => update($, view, x => ({ ...x, notesOpen: !x.notesOpen }))} />}
+          {v.updating ? <Text key="step" dimColor>{v.updateStep ?? 'Installing…'}</Text>
+            : v.updateReady ? <Button key="update-ok" label="OK" plain onPress={hideUpdate} />
+            : <Button key="do-update" label={v.updateFailed ? 'Try again' : 'Update'} plain onPress={() => runUpdate($)} />}
+          {!v.updating && !v.updateReady && <Button key="later" label="Later" plain dimColor onPress={hideUpdate} />}
         </Box>
       </Box>
+      {v.updateFailed === 'other' && <Text key="help" size="footnote" dimColor>{`Still stuck? Get the installer from github.com/${L.AP_REPO}/releases. Your settings are kept.`}</Text>}
       {v.notesOpen && notes.map((n, i) => <Text key={`note-${i}`} size="footnote" dimColor>{`• ${n}`}</Text>)}
     </Box>
   )
